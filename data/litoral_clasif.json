@@ -1,0 +1,285 @@
+{
+    "niveles": [
+        {
+            "nivel": 1,
+            "nom": "Grupo",
+            "activo": true
+        },
+        {
+            "nivel": 2,
+            "nom": "Subgrupo",
+            "activo": true
+        },
+        {
+            "nivel": 3,
+            "nom": "Marca",
+            "activo": true
+        },
+        {
+            "nivel": 4,
+            "nom": "Línea",
+            "activo": false
+        }
+    ],
+    "items": [
+        {
+            "id": "1",
+            "nivel": 1,
+            "padre": "",
+            "nom": "Herramientas",
+            "activo": true
+        },
+        {
+            "id": "2",
+            "nivel": 2,
+            "padre": "1",
+            "nom": "Manuales",
+            "activo": true
+        },
+        {
+            "id": "3",
+            "nivel": 3,
+            "padre": "2",
+            "nom": "Stanley",
+            "activo": true
+        },
+        {
+            "id": "4",
+            "nivel": 3,
+            "padre": "2",
+            "nom": "Bahco",
+            "activo": true
+        },
+        {
+            "id": "5",
+            "nivel": 2,
+            "padre": "1",
+            "nom": "Eléctricas",
+            "activo": true
+        },
+        {
+            "id": "6",
+            "nivel": 3,
+            "padre": "5",
+            "nom": "Black+Decker",
+            "activo": true
+        },
+        {
+            "id": "7",
+            "nivel": 3,
+            "padre": "5",
+            "nom": "Bosch",
+            "activo": true
+        },
+        {
+            "id": "8",
+            "nivel": 1,
+            "padre": "",
+            "nom": "Tornillería y fijaciones",
+            "activo": true
+        },
+        {
+            "id": "9",
+            "nivel": 2,
+            "padre": "8",
+            "nom": "Tornillos",
+            "activo": true
+        },
+        {
+            "id": "10",
+            "nivel": 3,
+            "padre": "9",
+            "nom": "Fixser",
+            "activo": true
+        },
+        {
+            "id": "11",
+            "nivel": 2,
+            "padre": "8",
+            "nom": "Tarugos",
+            "activo": true
+        },
+        {
+            "id": "12",
+            "nivel": 3,
+            "padre": "11",
+            "nom": "Fischer",
+            "activo": true
+        },
+        {
+            "id": "13",
+            "nivel": 1,
+            "padre": "",
+            "nom": "Electricidad",
+            "activo": true
+        },
+        {
+            "id": "14",
+            "nivel": 2,
+            "padre": "13",
+            "nom": "Cables",
+            "activo": true
+        },
+        {
+            "id": "15",
+            "nivel": 3,
+            "padre": "14",
+            "nom": "Prysmian",
+            "activo": true
+        },
+        {
+            "id": "16",
+            "nivel": 2,
+            "padre": "13",
+            "nom": "Iluminación",
+            "activo": true
+        },
+        {
+            "id": "17",
+            "nivel": 3,
+            "padre": "16",
+            "nom": "Philips",
+            "activo": true
+        },
+        {
+            "id": "18",
+            "nivel": 1,
+            "padre": "",
+            "nom": "Pinturería",
+            "activo": true
+        },
+        {
+            "id": "19",
+            "nivel": 2,
+            "padre": "18",
+            "nom": "Látex",
+            "activo": true
+        },
+        {
+            "id": "20",
+            "nivel": 3,
+            "padre": "19",
+            "nom": "Alba",
+            "activo": true
+        },
+        {
+            "id": "21",
+            "nivel": 3,
+            "padre": "19",
+            "nom": "Sherwin-Williams",
+            "activo": true
+        },
+        {
+            "id": "22",
+            "nivel": 2,
+            "padre": "18",
+            "nom": "Pinceles y rodillos",
+            "activo": true
+        },
+        {
+            "id": "23",
+            "nivel": 3,
+            "padre": "22",
+            "nom": "El Galgo",
+            "activo": true
+        },
+        {
+            "id": "24",
+            "nivel": 1,
+            "padre": "",
+            "nom": "Plomería",
+            "activo": true
+        },
+        {
+            "id": "25",
+            "nivel": 2,
+            "padre": "24",
+            "nom": "Caños y conexiones",
+            "activo": true
+        },
+        {
+            "id": "26",
+            "nivel": 3,
+            "padre": "25",
+            "nom": "Tigre",
+            "activo": true
+        },
+        {
+            "id": "27",
+            "nivel": 2,
+            "padre": "24",
+            "nom": "Selladores",
+            "activo": true
+        },
+        {
+            "id": "28",
+            "nivel": 3,
+            "padre": "27",
+            "nom": "Sika",
+            "activo": true
+        },
+        {
+            "id": "29",
+            "nivel": 1,
+            "padre": "",
+            "nom": "Kiosco",
+            "activo": true
+        },
+        {
+            "id": "30",
+            "nivel": 2,
+            "padre": "29",
+            "nom": "Cigarrillos",
+            "activo": true
+        },
+        {
+            "id": "31",
+            "nivel": 3,
+            "padre": "30",
+            "nom": "Marlboro",
+            "activo": true
+        }
+    ],
+    "next_id": 32,
+    "articulos": {
+        "FER-0001": "3",
+        "FER-0002": "3",
+        "FER-0003": "4",
+        "FER-0004": "3",
+        "FER-0005": "6",
+        "FER-0006": "7",
+        "FER-0007": "10",
+        "FER-0008": "10",
+        "FER-0009": "12",
+        "FER-0010": "15",
+        "FER-0011": "15",
+        "FER-0012": "17",
+        "FER-0013": "20",
+        "FER-0014": "21",
+        "FER-0015": "23",
+        "FER-0016": "23",
+        "FER-0017": "26",
+        "FER-0018": "26",
+        "FER-0019": "28",
+        "FER-0020": "26",
+        "KIT-0001": "22",
+        "KIT-0002": "14",
+        "KIT-0003": "9",
+        "KIT-0004": "2",
+        "HER-0001": "3",
+        "HER-0002": "4",
+        "SER-T01": "7",
+        "SER-A01": "7",
+        "SER-M01": "7",
+        "SER-K01": "7",
+        "SER-C01": "7",
+        "SER-N01": "7",
+        "SER-I01": "7",
+        "SER-H01": "7",
+        "SER-R01": "7",
+        "SER-K02": "7",
+        "SER-K03": "7",
+        "SER-P01": "7",
+        "KIO-0001": "31"
+    }
+}

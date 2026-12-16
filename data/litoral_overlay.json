@@ -1,0 +1,55 @@
+{
+    "kit_meta": {
+        "KIT-0001": {
+            "dto_tipo": "%"
+        },
+        "KIT-0002": {
+            "dto_tipo": "%"
+        },
+        "KIT-0003": {
+            "dto_tipo": "$"
+        },
+        "KIT-0004": {
+            "dto_tipo": "%"
+        },
+        "SER-K01": {
+            "dto_tipo": "%"
+        },
+        "SER-K02": {
+            "dto_tipo": "%"
+        },
+        "SER-K03": {
+            "dto_tipo": "%"
+        }
+    },
+    "usu_pv": {
+        "6": {
+            "todos": true,
+            "pvs": [
+                "0000",
+                "0001",
+                "0003",
+                "0008",
+                "0009"
+            ],
+            "emp": "0001",
+            "perfil": "2"
+        }
+    },
+    "cat:moneda": {
+        "02": {
+            "mon_cod": "02",
+            "mon_desc": "Dolar",
+            "mon_simb": "U$",
+            "mon_local": 0,
+            "habilitado": 0
+        },
+        "01": {
+            "mon_cod": "01",
+            "mon_desc": "Pesos",
+            "mon_simb": "$",
+            "mon_local": 0,
+            "habilitado": 0
+        }
+    }
+}

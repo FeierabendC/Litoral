@@ -1,0 +1,59 @@
+# Runtime / uploads / temp
+uploads/
+tmp/
+temp/
+*.tmp
+*.bak
+
+# Secrets and local configs (live files live outside webroot)
+litoral_config.php
+litoral_web_config.php
+*_config.local.php
+conexion*.php
+conexion*.dat
+*.env
+.env.*
+
+# Certificates and private keys
+*.pfx
+*.p12
+*.key
+*.pem
+!cacert.pem
+certs/
+certificados/
+arca_cache/
+
+# Logs
+*.log
+log_*
+logs/
+
+# Runtime data (keep seeds tracked explicitly)
+data/empresas/
+data/**/*.log
+data/*.xlsx
+data/abonados_litoral.txt
+data/rendimientos*
+
+# SQL dumps / exports
+*.sql
+*.bak
+*.dump
+
+# IDE / agent / OS
+.cursor/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Vendor / installers (not shipped in this repo)
+litoral_vendor/
+vendor/
+node_modules/
+paquete/
+prerequisitos/
+*.exe
+*.msi
