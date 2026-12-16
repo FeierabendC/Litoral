@@ -58,7 +58,7 @@
   html.dark .cat-det input[type="text"],
   html.dark .cat-det input.cli-num,
   html.dark .cat-det input.cli-dec { background: #222c39; }
-  html.dark .app-foot { background: linear-gradient(180deg, transparent, rgba(68, 61, 44, 0.92) 45%); }
+  html.dark .app-foot { background: linear-gradient(180deg, transparent 55%, rgba(68, 61, 44, 0.92) 100%); }
   html.dark .hero-title { color: #d3dad6; }
   html.dark .page-title .hero-title { color: #f1f5fa; }
   html.dark .page-kicker { color: #b8bfbc; }
@@ -447,7 +447,8 @@
   html.dark .rc-btn { border: 1px solid #425674; background: #222c39; color: #c4cfde; }
   html.dark .rc-btn:hover { color: #f1f5fa; }
   html.dark .rc-vacio { color: #a4abb6; }
-  html.dark .app-foot { background: linear-gradient(180deg, transparent, rgba(23, 34, 50, .55) 60%); }
+  html.dark .app-foot { background: linear-gradient(180deg, transparent 55%, rgba(23, 34, 50, .55) 100%); }
+  html.dark .lit-empty-rojo { color: #ff6b6b; }
   html.dark .app-foot .night-dev { color: #7f93ab; }
   html.dark .app-foot .night-barrios-dark { filter: invert(1); opacity: .55; }
   @media (max-width: 900px) {

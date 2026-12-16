@@ -1132,7 +1132,7 @@ input:focus {
   align-items: center;
   padding: 10px 18px 12px;
   pointer-events: none;
-  background: linear-gradient(180deg, transparent, rgba(244,239,228,.92) 45%);
+  background: linear-gradient(180deg, transparent 55%, rgba(244,239,228,.92) 100%);
 }
 .app-foot .night-dev {
   pointer-events: auto;
@@ -3404,6 +3404,12 @@ button.lit-kpi:hover, button.lit-kpi:focus-visible { border-color: #7fb0e8; box-
 .lit-empty {
   margin: 12px 0 0;
   color: var(--ink-soft);
+}
+.lit-empty-rojo {
+  position: relative;
+  z-index: 19;
+  color: #c1121f;
+  font-weight: 650;
 }
 .lit-dl {
   display: grid;

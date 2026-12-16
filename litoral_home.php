@@ -843,7 +843,7 @@ function litoral_sim_home($usuario)
         echo '<a class="back-link" href="dashboardLitoral.php?menu=bancos&amp;item=bco-che3">Ir a la cartera</a>';
         echo '</div>';
         if (!$d['che3']) {
-            echo '<p class="lit-empty">No hay cheques en cartera que venzan en los próximos 5 días.</p>';
+            echo '<p class="lit-empty lit-empty-rojo">No hay cheques en cartera que venzan en los próximos 5 días.</p>';
         } else {
             $tot = 0.0;
             echo '<div class="cat-scroll"><table class="cat-det lit-stock">';
