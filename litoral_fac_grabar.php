@@ -171,7 +171,8 @@ function litoral_fg_calc(PDO $pdo, array $in)
     }
     $tal = litoral_fg_talonario($pdo, $talCod);
     $remito = $talCod === LITORAL_REM_TAL;
-    $interno = $remito || in_array($talCod, LITORAL_FE_INTERNOS, true) || ($rt && $rt['interno']);
+    $presupuesto = $talCod === LITORAL_PRE_TAL;
+    $interno = $remito || $presupuesto || in_array($talCod, LITORAL_FE_INTERNOS, true) || ($rt && $rt['interno']);
     $credito = $rt && $rt['credito'];
     if (!$tal) {
         throw new DomainException('El talonario ' . $talCod . ' no existe en la sucursal ' . LITORAL_FE_SUC . '.');
@@ -212,8 +213,8 @@ function litoral_fg_calc(PDO $pdo, array $in)
     $dets = is_array($in['dets'] ?? null) ? $in['dets'] : [];
     $rem = ['ids' => [], 'lineas' => []];
     if (!empty($in['rems']) && is_array($in['rems'])) {
-        if ($remito || $credito) {
-            throw new DomainException($remito ? 'Un remito no puede incluir otros remitos.' : 'Los remitos se facturan con una factura, no con un comprobante de crédito.');
+        if ($remito || $credito || $presupuesto) {
+            throw new DomainException($presupuesto ? 'Un presupuesto no puede incluir remitos.' : ($remito ? 'Un remito no puede incluir otros remitos.' : 'Los remitos se facturan con una factura, no con un comprobante de crédito.'));
         }
         if ($g > 0) {
             throw new DomainException('Con remitos no se aplica Dto. general: los renglones van al precio del remito.');
@@ -233,8 +234,11 @@ function litoral_fg_calc(PDO $pdo, array $in)
     $descGral = 0.0;
     $necesita = [];
     $serComp = [];
+    $pres = [];
+    $avisos = [];
     foreach ($dets as $i => $d) {
         $n = $i + 1;
+        $preId = (int)($d['pre'] ?? 0);
         $art = litoral_fe_art($pdo, (string)($d['codigo'] ?? ''), $lista, $conf, (bool)$reg);
         $cant = litoral_fg_num($d['cant'] ?? 0);
         $bon = litoral_fg_num($d['bonif'] ?? 0);
@@ -265,10 +269,40 @@ function litoral_fg_calc(PDO $pdo, array $in)
         if ($base <= 0) {
             throw new DomainException('Renglón ' . $n . ': el precio tiene que ser mayor a cero.');
         }
+        $preciosPre = null;
+        if ($preId > 0) {
+            if ($presupuesto || $remito) {
+                throw new DomainException('Un presupuesto o un remito no puede traer renglones de otro presupuesto.');
+            }
+            $preciosPre = litoral_pre_precios($pdo, $preId, $cliCod, $art['codigo']);
+            if ($preciosPre === null) {
+                throw new DomainException('Renglón ' . $n . ': el presupuesto ya fue facturado, está anulado o no es de este cliente.');
+            }
+            if (!$preciosPre) {
+                throw new DomainException('Renglón ' . $n . ' (' . $art['codigo'] . '): no está en ese presupuesto.');
+            }
+            $pres[$preId] = $preId;
+        }
         if (!$reg && $conf['mod_precio'] && empty($art['comodin']) && $base < $precioL) {
             throw new DomainException('Renglón ' . $n . ' (' . $art['codigo'] . '): el precio no puede ser menor al de lista (' . number_format($precioL, 2, ',', '.') . ').');
         }
         $nomLin = $art['nombre'];
+        if ($preciosPre && empty($art['comodin'])) {
+            $igual = false;
+            foreach ($preciosPre as $pp) {
+                if (abs($base - $pp) < 0.02) {
+                    $igual = true;
+                    break;
+                }
+            }
+            if (!$igual) {
+                $viejos = array_map(static function ($pp) {
+                    return number_format($pp, 2, ',', '.');
+                }, $preciosPre);
+                $avisos[] = $art['codigo'] . ': en el presupuesto $ ' . implode(' / ', $viejos)
+                    . ' y se factura a $ ' . number_format($base, 2, ',', '.') . ' (precio de hoy).';
+            }
+        }
         if (!empty($art['comodin'])) {
             $nomLin = trim(preg_replace('/\s+/u', ' ', (string)($d['nombre'] ?? '')));
             if ($nomLin === '') {
@@ -292,15 +326,19 @@ function litoral_fg_calc(PDO $pdo, array $in)
             $k = (string)$p['t'];
             $porT[$k] = ($porT[$k] ?? 0) + $tot * $p['p'];
         }
-        if (empty($art['comodin'])) {
+        if (!$presupuesto && empty($art['comodin'])) {
             $necesita[$art['codigo']] = ($necesita[$art['codigo']] ?? ['cant' => 0, 'ctrl' => $art['stock'] !== null, 'nom' => $art['nombre'], 'comps' => $art['kit'] ? $art['comps'] : []]);
             $necesita[$art['codigo']]['cant'] += $cant * $eq;
         }
-        $series = empty($art['comodin']) ? litoral_serie_check($pdo, $art['codigo'], $cant, $d['series'] ?? [], 'renglón ' . $n) : [];
-        litoral_serie_acumular($necesita, $art['codigo'], $series);
-        $compSer = $art['kit'] ? litoral_serie_check_kit($pdo, $art['comps'], $cant, $d['compSer'] ?? [], 'kit ' . $art['codigo'] . ', renglón ' . $n) : [];
-        foreach ($compSer as $cc => $l) {
-            litoral_serie_acumular($serComp, $cc, $l);
+        $series = (!$presupuesto && empty($art['comodin'])) ? litoral_serie_check($pdo, $art['codigo'], $cant, $d['series'] ?? [], 'renglón ' . $n) : [];
+        if (!$presupuesto) {
+            litoral_serie_acumular($necesita, $art['codigo'], $series);
+        }
+        $compSer = (!$presupuesto && $art['kit']) ? litoral_serie_check_kit($pdo, $art['comps'], $cant, $d['compSer'] ?? [], 'kit ' . $art['codigo'] . ', renglón ' . $n) : [];
+        if (!$presupuesto) {
+            foreach ($compSer as $cc => $l) {
+                litoral_serie_acumular($serComp, $cc, $l);
+            }
         }
         $t = count($art['partes']) === 1 ? (float)$art['partes'][0]['t'] : 0.0;
         $lineas[] = [
@@ -330,7 +368,7 @@ function litoral_fg_calc(PDO $pdo, array $in)
             throw new DomainException('La serie ' . reset($rep) . ' de ' . $cc . ' está en un renglón suelto y en un kit.');
         }
     }
-    if (!litoral_fg_forzar()) {
+    if (!$presupuesto && !litoral_fg_forzar()) {
         litoral_serie_validar_venta($pdo, $necesita, $credito, LITORAL_FE_SUC);
         litoral_serie_validar_venta($pdo, $serComp, $credito, LITORAL_FE_SUC);
     }
@@ -364,7 +402,7 @@ function litoral_fg_calc(PDO $pdo, array $in)
         throw new DomainException('El total tiene que ser mayor a cero.');
     }
 
-    if ($conf['cont_stock'] && !$credito && !litoral_fg_forzar()) {
+    if ($conf['cont_stock'] && !$credito && !$presupuesto && !litoral_fg_forzar()) {
         $faltan = [];
         foreach ($necesita as $cod => $x) {
             if (!$x['ctrl']) {
@@ -386,7 +424,7 @@ function litoral_fg_calc(PDO $pdo, array $in)
     $res = litoral_fg_resumen($lineas, $sinIva, $percCfg);
     $totalBase = $res['total'];
     $pago = litoral_pago_leer($pdo, $in['pago'] ?? null, $totalBase, [
-        'sinCobro' => $remito, 'sinRecargo' => (bool)$reg, 'soloEfeCta' => $credito, 'soloEfe' => $interno && !$remito && !$credito && !(PHP_SAPI === 'cli' && defined('LITORAL_PRUEBA_PED_MEDIOS')), 'forzar' => litoral_fg_forzar(),
+        'sinCobro' => $remito || $presupuesto, 'sinRecargo' => (bool)$reg, 'soloEfeCta' => $credito, 'soloEfe' => $interno && !$remito && !$presupuesto && !$credito && !(PHP_SAPI === 'cli' && defined('LITORAL_PRUEBA_PED_MEDIOS')), 'forzar' => litoral_fg_forzar(),
     ]);
     // Recargo de tarjeta como el Visual (aplicar_coeficiente): sube los precios de los renglones y se recalculan IVA y percepciones.
     if ($pago['interes'] > 0) {
@@ -465,6 +503,9 @@ function litoral_fg_calc(PDO $pdo, array $in)
         'condIva' => $condIva,
         'interno' => $interno,
         'remito' => $remito,
+        'presupuesto' => $presupuesto,
+        'pres' => array_values($pres),
+        'avisos' => $avisos,
         'rems' => $rem['ids'],
         'nc' => null,
         'credito' => $credito,
@@ -751,6 +792,18 @@ function litoral_fg_grabar(PDO $pdo, array $in, ?array $fis = null)
         if ($nc && $nc['completa']) {
             $pdo->prepare('UPDATE VentasCab SET anulado = 1 WHERE id = ?')->execute([$nc['id']]);
         }
+        if (!empty($f['pres']) && empty($f['interno'])) {
+            litoral_pre_ensure($pdo);
+            $updPre = $pdo->prepare('UPDATE VentasCab SET facturado = 1 WHERE id = ? AND RTRIM(tal_Cod) = ? AND ISNULL(facturado, 0) = 0 AND ISNULL(anulado, 0) = 0');
+            $relPre = $pdo->prepare('INSERT INTO lit_rel_pre_fac (id_pre, id_fac, usuario) VALUES (?, ?, ?)');
+            foreach ($f['pres'] as $idPre) {
+                $updPre->execute([(int)$idPre, LITORAL_PRE_TAL]);
+                if ($updPre->rowCount() !== 1) {
+                    throw new DomainException('El presupuesto id ' . $idPre . ' se facturó desde otro puesto mientras armabas esta factura.');
+                }
+                $relPre->execute([(int)$idPre, $id, $usu]);
+            }
+        }
         if (!empty($f['rems'])) {
             $updRem = $pdo->prepare('UPDATE VentasCab SET facturado = 1 WHERE id = ? AND ISNULL(facturado, 0) = 0 AND ISNULL(anulado, 0) = 0');
             $rel = $pdo->prepare('INSERT INTO lit_rel_rem_fac (id_rem, id_fac, usuario) VALUES (?, ?, ?)');
@@ -782,9 +835,9 @@ function litoral_fg_grabar(PDO $pdo, array $in, ?array $fis = null)
         if ($interno) {
             $pdo->prepare('UPDATE Talonarios SET tal_ActualNro = ? WHERE suc_cod = ? AND RTRIM(tal_Cod) = ?')->execute([$nro, LITORAL_FE_SUC, $tal['cod']]);
             $pdo->commit();
-            litoral_fg_log(['estado' => 'interno', 'id' => $id, 'tal' => $tal['cod'], 'nro' => $nroInt, 'total' => $f['total'], 'cli' => $f['cliCod']]);
+            litoral_fg_log(['estado' => !empty($f['presupuesto']) ? 'presupuesto' : 'interno', 'id' => $id, 'tal' => $tal['cod'], 'nro' => $nroInt, 'total' => $f['total'], 'cli' => $f['cliCod']]);
             return ['id' => $id, 'nro' => $nroCte, 'nroFe' => '', 'cae' => '', 'vto' => '', 'obs' => [], 'total' => $f['total'], 'interno' => true,
-                'remito' => !empty($f['remito']), 'rems' => count($f['rems'] ?? [])];
+                'remito' => !empty($f['remito']), 'presupuesto' => !empty($f['presupuesto']), 'rems' => count($f['rems'] ?? [])];
         }
 
         $res = litoral_arca_solicitar($pdo, [
@@ -827,5 +880,5 @@ function litoral_fg_grabar(PDO $pdo, array $in, ?array $fis = null)
     }
     litoral_fg_log(['estado' => 'ok', 'id' => $id, 'pv' => $pvFe, 'tipo' => $tipoAfip, 'nro' => $nroInt, 'cae' => $res['cae'], 'total' => $f['total'], 'cli' => $f['cliCod']]);
     return ['id' => $id, 'nro' => $nroCte, 'nroFe' => str_pad((string)$pvFe, 5, '0', STR_PAD_LEFT) . '-' . $nro, 'cae' => $res['cae'], 'vto' => $res['vto'], 'obs' => $res['obs'], 'total' => $f['total'],
-        'rems' => count($f['rems'] ?? [])];
+        'rems' => count($f['rems'] ?? []), 'avisos' => $f['avisos'] ?? []];
 }

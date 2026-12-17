@@ -3613,10 +3613,18 @@ div.fe-cob-tile:focus-within { border-color: #1560b8; background: #fff; }
 .fe-tal-ver.is-rem { border-color: #7cc49a; background: linear-gradient(90deg, #e3f5ea, #fff); }
 .fe-tal-ver.is-rem .fe-tal-letra { background: #15803d; }
 .fe-tal-ver.is-rem .fe-tal-nom { color: #14532d; }
+.fe-tal-ver.is-pre { border-color: #8eb4e8; background: linear-gradient(90deg, #e7f0fb, #fff); }
+.fe-tal-ver.is-pre .fe-tal-letra { background: #1d4f91; }
+.fe-tal-ver.is-pre .fe-tal-nom { color: #163e73; }
+.cli-abm .fe-pre-chk { display: flex; align-items: center; gap: 8px; margin: 22px 0 18px; font-weight: 700; }
+.fe-pre-chk input { width: 16px; height: 16px; margin: 0; }
+.form-actions .fe-pre-btn { margin-left: auto; }
 .fe-rem-aviso { background: #e9f7ef; border-color: #8fd0a9; color: #14532d; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .fe-rem-aviso[hidden] { display: none; }
 .fe-rem-aviso .btn { padding: 3px 10px; font-size: .8rem; }
 .fe-tag-rem { background: #e3f5ea; color: #14532d; }
+.fe-tag-pre { background: #e7f0fb; color: #163e73; }
+.fe-tag-pre-aviso { background: #fff4e0; color: #7a4b00; }
 #tblRemOrig td:first-child { width: 34px; text-align: center; }
 .fe-reg-arca { padding: 8px 12px; border-radius: 10px; font-size: .88rem; border: 1px solid #c9d6ea; background: #f2f6fc; color: #0b3d7a; }
 .fe-reg-arca.is-ok { background: #e9f7ef; border-color: #8fd0a9; color: #14532d; }

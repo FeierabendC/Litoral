@@ -243,6 +243,8 @@
   html.dark .fe-tal-ver.is-vacio .fe-tal-letra { background: #36445a; }
   html.dark .fe-tal-ver.is-rem { border-color: #5c8d70; background: linear-gradient(90deg, #2b4635, #222c39); }
   html.dark .fe-tal-ver.is-rem .fe-tal-nom { color: #acebc5; }
+  html.dark .fe-tal-ver.is-pre { border-color: #5d7eab; background: linear-gradient(90deg, #24364e, #222c39); }
+  html.dark .fe-tal-ver.is-pre .fe-tal-nom { color: #c5daf5; }
   html.dark .fe-rem-aviso { background: #2a4334; border-color: #548568; color: #acebc5; }
   html.dark .fe-tag-rem { background: #2b4635; color: #acebc5; }
   html.dark .fe-reg-arca { border: 1px solid #42536d; background: #232f42; color: #f1f5fa; }

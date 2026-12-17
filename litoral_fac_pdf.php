@@ -16,7 +16,7 @@ const LITORAL_FP_IVA = [
     '1' => 'IVA Responsable Inscripto', '2' => 'No Responsable', '3' => 'Consumidor Final',
     '5' => 'IVA Sujeto Exento', '6' => 'Responsable Monotributo', '7' => 'Sujeto No Categorizado',
 ];
-const LITORAL_FP_TIPO = ['FC' => 'FACTURA', 'NC' => 'NOTA DE CRÉDITO', 'ND' => 'NOTA DE DÉBITO', 'PE' => 'PEDIDO', 'DV' => 'DEVOLUCIÓN', 'RE' => 'REMITO'];
+const LITORAL_FP_TIPO = ['FC' => 'FACTURA', 'NC' => 'NOTA DE CRÉDITO', 'ND' => 'NOTA DE DÉBITO', 'PE' => 'PEDIDO', 'PR' => 'PRESUPUESTO', 'DV' => 'DEVOLUCIÓN', 'RE' => 'REMITO'];
 
 function litoral_fp_t($s)
 {
@@ -287,7 +287,8 @@ function litoral_fp_pdf(PDO $pdo, $id)
     $f = litoral_fp_datos($pdo, $id);
     $emp = litoral_emp_row($pdo) ?: [];
     $arca = litoral_arca_cfg($pdo);
-    $interno = in_array($f['tal'], array_merge(LITORAL_FE_INTERNOS, LITORAL_NC_INTERNOS, [LITORAL_REM_TAL]), true);
+    $esPre = $f['tal'] === LITORAL_PRE_TAL;
+    $interno = $esPre || in_array($f['tal'], array_merge(LITORAL_FE_INTERNOS, LITORAL_NC_INTERNOS, [LITORAL_REM_TAL]), true);
     $homo = !$interno && ($arca['modo'] ?? 'H') !== 'P';
     $cuitEmp = $emp['cuit'] ?? '';
     $letra = $f['letra'] !== '' ? $f['letra'] : 'C';
@@ -321,7 +322,7 @@ function litoral_fp_pdf(PDO $pdo, $id)
     $par = litoral_par_get($pdo);
     $formaLogo = function_exists('litoral_emp_logo_forma') ? litoral_emp_logo_forma($pdo) : 'C';
     $leyenda = 'ORIGINAL';
-    $cabecera = function () use ($pdf, $f, $emp, $par, $letra, $tipoNom, $homo, $interno, $navy, $logoImg, &$logoW, &$logoH, $formaLogo, &$leyenda) {
+    $cabecera = function () use ($pdf, $f, $emp, $par, $letra, $tipoNom, $homo, $interno, $esPre, $navy, $logoImg, &$logoW, &$logoH, $formaLogo, &$leyenda) {
         $pdf->AddPage();
         $pdf->Degradado(10, 10, 190, 38, 4, [[6, 26, 58], [11, 61, 122], [23, 105, 201]]);
         $marco = litoral_fp_logo_marco($pdf, $formaLogo, $logoImg, $logoW, $logoH, 'fac');
@@ -373,7 +374,7 @@ function litoral_fp_pdf(PDO $pdo, $id)
         $pdf->SetTextColor(255, 255, 255);
         $pdf->SetFont('Arial', 'B', 6.5);
         $pdf->SetXY(96, 33.5);
-        $pdf->Cell(18, 4, litoral_fp_t($interno ? 'USO INTERNO' : 'COD. ' . str_pad((string)$f['afip'], 3, '0', STR_PAD_LEFT)), 0, 0, 'C');
+        $pdf->Cell(18, 4, litoral_fp_t($esPre ? 'PRESUPUESTO' : ($interno ? 'USO INTERNO' : 'COD. ' . str_pad((string)$f['afip'], 3, '0', STR_PAD_LEFT))), 0, 0, 'C');
 
         [$pv, $nro] = array_pad(explode('-', preg_replace('/^\S+\s+/', '', $f['nro'])), 2, '');
         $pdf->SetTextColor(190, 210, 235);
@@ -459,7 +460,7 @@ function litoral_fp_pdf(PDO $pdo, $id)
         return $y + 7;
     };
 
-    $armar = function () use ($pdf, $f, $cabecera, $receptor, $tablaCab, $cols, $linea, $gris, $letra, $navy, $azul, $cuitEmp, &$tmp) {
+    $armar = function () use ($pdf, $f, $cabecera, $receptor, $tablaCab, $cols, $linea, $gris, $letra, $navy, $azul, $cuitEmp, $interno, $esPre, &$tmp) {
         $pagDesde = $pdf->PageNo();
         $yTabla = 87;
         $cabecera();
@@ -637,6 +638,11 @@ function litoral_fp_pdf(PDO $pdo, $id)
         $pdf->Cell(70, 6, $f['cae'], 0, 0, 'R');
         $pdf->SetXY(130, 280);
         $pdf->Cell(70, 6, litoral_fp_fec($f['caeVto']), 0, 0, 'R');
+    } elseif ($esPre) {
+        $pdf->SetXY(10, 266);
+        $pdf->SetFont('Arial', 'B', 10);
+        $pdf->SetTextColor($gris[0], $gris[1], $gris[2]);
+        $pdf->Cell(190, 6, litoral_fp_t('Presupuesto · no válido como factura.'), 0, 0, 'C');
     } elseif ($interno) {
         $pdf->SetXY(10, 266);
         $pdf->SetFont('Arial', 'B', 10);
@@ -706,7 +712,7 @@ function litoral_fp_mail(PDO $pdo, $id, $email, $guardar)
     $cfg = litoral_mail_smtp_cfg($pdo);
     $r = litoral_fp_pdf($pdo, $id);
     $f = $r['fac'];
-    $interno = in_array($f['tal'], array_merge(LITORAL_FE_INTERNOS, LITORAL_NC_INTERNOS, [LITORAL_REM_TAL]), true);
+    $interno = $f['tal'] === LITORAL_PRE_TAL || in_array($f['tal'], array_merge(LITORAL_FE_INTERNOS, LITORAL_NC_INTERNOS, [LITORAL_REM_TAL]), true);
     if ($f['cae'] === '' && !$interno) {
         throw new DomainException('La factura no tiene CAE; no se envía.');
     }

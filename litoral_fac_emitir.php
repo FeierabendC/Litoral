@@ -4,6 +4,8 @@ require_once __DIR__ . '/litoral_db.php';
 const LITORAL_FE_SUC = 1;
 // Comprobantes internos (F1, como en el Visual): no van a ARCA, sí mueven stock, caja y cuenta corriente.
 const LITORAL_FE_INTERNOS = ['PED'];
+// Presupuesto (PRE): interno, letra X. No va a ARCA, no descuenta stock y no mueve caja.
+const LITORAL_PRE_TAL = 'PRE';
 // Tipos ARCA de factura electrónica (FCA/FCB/FCC).
 const LITORAL_FE_TIPOS = [1, 6, 11];
 
@@ -412,6 +414,14 @@ function litoral_fe_cliente(PDO $pdo, $cod)
             'pv' => litoral_tab_str($t['pv']), 'interno' => true, 'remito' => true];
     }
     $st->closeCursor();
+    $st = $pdo->prepare("SELECT RTRIM(tal_Cod) AS cod, RTRIM(ISNULL(tal_Desc,'')) AS des, RTRIM(tal_Letra) AS letra, RTRIM(tal_PVta) AS pv
+        FROM Talonarios WHERE suc_cod = ? AND RTRIM(tal_Cod) = ?");
+    $st->execute([LITORAL_FE_SUC, LITORAL_PRE_TAL]);
+    if ($t = $st->fetch()) {
+        $tals[] = ['cod' => litoral_tab_str($t['cod']), 'des' => litoral_tab_str($t['des']), 'letra' => litoral_tab_str($t['letra']),
+            'pv' => litoral_tab_str($t['pv']), 'interno' => true, 'presupuesto' => true];
+    }
+    $st->closeCursor();
     $perc = ['dgr' => null, 'mun' => null];
     $percError = '';
     try {
@@ -443,6 +453,120 @@ function litoral_fe_cliente(PDO $pdo, $cod)
         'percError' => $percError,
         'remPend' => litoral_rem_count($pdo, $cli['codigo']),
     ];
+}
+
+function litoral_pre_ensure(PDO $pdo)
+{
+    if (!litoral_tab_exists($pdo, 'lit_rel_pre_fac')) {
+        $pdo->exec("CREATE TABLE lit_rel_pre_fac (id_pre int NOT NULL, id_fac int NOT NULL, usuario varchar(30) NULL)");
+    }
+}
+
+/** Precios unitarios guardados en un presupuesto todavía sin facturar, de este cliente. null si ya no se puede levantar. */
+function litoral_pre_precios(PDO $pdo, $id, $cliCod, $artCod)
+{
+    $cab = $pdo->prepare("SELECT TOP 1 id FROM VentasCab WHERE id = ? AND suc_cod = ? AND cli_cod = ? AND RTRIM(tal_Cod) = ?
+        AND ISNULL(anulado, 0) = 0 AND ISNULL(facturado, 0) = 0");
+    $cab->execute([(int)$id, LITORAL_FE_SUC, (int)$cliCod, LITORAL_PRE_TAL]);
+    $ok = $cab->fetchColumn();
+    $cab->closeCursor();
+    if (!$ok) {
+        return null;
+    }
+    $st = $pdo->prepare("SELECT punit FROM VentasDet WHERE id_ped = ? AND LTRIM(RTRIM(CAST(art_cod AS varchar(40)))) = ?
+        AND ISNULL(RTRIM(desc_extra), '') <> 'kit'");
+    $st->execute([(int)$id, litoral_tab_str($artCod)]);
+    $out = [];
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $p) {
+        $out[] = round((float)$p, 2);
+    }
+    $st->closeCursor();
+    return $out;
+}
+
+/** Renglones del presupuesto con el precio de lista de hoy, para avisar si cambió. */
+function litoral_pre_lineas(PDO $pdo, array $o, $lista)
+{
+    $conf = litoral_fe_conf($pdo);
+    $out = [];
+    foreach (litoral_nc_lineas($pdo, $o, ['cant' => []]) as $l) {
+        $art = null;
+        $aviso = '';
+        try {
+            $art = litoral_fe_art($pdo, $l['codigo'], $lista, $conf);
+        } catch (Throwable $e) {
+            $aviso = $l['codigo'] . ' ' . $l['nombre'] . ': ' . $e->getMessage();
+        }
+        $eq = (float)($l['eq'] ?? 1);
+        $um = 1;
+        $listaPu = null;
+        if ($art && empty($art['comodin'])) {
+            if ($eq > 1.0001 && !empty($art['um2']) && abs($eq - (float)$art['um2']['eq']) < 0.0001) {
+                $um = 2;
+                $listaPu = round((float)$art['um2']['precio'], 2);
+            } else {
+                $listaPu = round((float)$art['precio'], 2);
+            }
+            if ($aviso === '' && $listaPu > 0 && abs($listaPu - (float)$l['pu']) > 0.009) {
+                $aviso = $l['codigo'] . ' ' . $l['nombre'] . ': en el presupuesto $ ' . number_format((float)$l['pu'], 2, ',', '.')
+                    . ' y hoy la lista está en $ ' . number_format($listaPu, 2, ',', '.') . '. Se carga el precio de hoy.';
+            }
+        }
+        $out[] = [
+            'codigo' => $l['codigo'],
+            'nombre' => ($art && empty($art['comodin'])) ? $art['nombre'] : $l['nombre'],
+            'umed' => $um === 2 ? $art['um2']['umed'] : $l['umed'],
+            'cant' => $l['cant'],
+            'pu' => $l['pu'],
+            'total' => $l['total'],
+            'lista' => $listaPu,
+            'aviso' => $aviso,
+            'comodin' => $art ? !empty($art['comodin']) : false,
+            'kit' => !empty($l['kit']),
+            'comps' => $art['comps'] ?? ($l['comps'] ?? []),
+            'partes' => $art['partes'] ?? ($l['partes'] ?? []),
+            'stock' => $art['stock'] ?? null,
+            'serie' => $art['serie'] ?? false,
+            'um' => $um,
+            'eq' => $eq,
+            'um2' => $art['um2'] ?? null,
+            'extra' => $l['extra'] ?? '',
+        ];
+    }
+    return $out;
+}
+
+/** Presupuestos sin facturar. Con cliente, solo los de ese cliente (con renglones); si no, todos. Los más nuevos primero. */
+function litoral_pre_lista(PDO $pdo, $cliCod, $lista = '')
+{
+    $sql = "SELECT TOP 300 id, CONVERT(varchar(10), fecha, 23) AS fecha, RTRIM(tal_Letra) AS letra, RTRIM(tal_PVta) AS pv,
+            RTRIM(tal_Nro) AS nro, cli_cod, RTRIM(ISNULL(cli_razsoc, '')) AS razon, ISNULL(total, 0) AS total
+        FROM VentasCab WHERE suc_cod = ? AND RTRIM(tal_Cod) = ? AND ISNULL(anulado, 0) = 0 AND ISNULL(facturado, 0) = 0";
+    $p = [LITORAL_FE_SUC, LITORAL_PRE_TAL];
+    $cliCod = trim((string)$cliCod);
+    if ($cliCod !== '') {
+        $sql .= ' AND cli_cod = ?';
+        $p[] = (int)$cliCod;
+    }
+    $sql .= ' ORDER BY fecha DESC, id DESC';
+    $st = $pdo->prepare($sql);
+    $st->execute($p);
+    $out = [];
+    foreach ($st->fetchAll() as $r) {
+        $item = [
+            'id' => (int)$r['id'],
+            'fecha' => (string)$r['fecha'],
+            'nro' => litoral_tab_str($r['letra']) . ' ' . litoral_tab_str($r['pv']) . '-' . litoral_tab_str($r['nro']),
+            'cli' => (int)$r['cli_cod'],
+            'razon' => litoral_tab_str($r['razon']),
+            'total' => round((float)$r['total'], 2),
+        ];
+        if ($cliCod !== '') {
+            $item['lineas'] = litoral_pre_lineas($pdo, $r, $lista);
+        }
+        $out[] = $item;
+    }
+    return $out;
 }
 
 function litoral_fe_ajax()
@@ -500,6 +624,9 @@ function litoral_fe_ajax()
         }
         if ($ajax === 'rem-lista') {
             litoral_json(['ok' => true, 'items' => litoral_rem_pendientes($pdo, (string)($_GET['cli'] ?? ''))]);
+        }
+        if ($ajax === 'pre-lista') {
+            litoral_json(['ok' => true, 'items' => litoral_pre_lista($pdo, (string)($_GET['cli'] ?? ''), (string)($_GET['lista'] ?? ''))]);
         }
         if ($ajax === 'nc-lista') {
             litoral_json(['ok' => true, 'items' => litoral_nc_origenes($pdo, (string)($_GET['cli'] ?? ''))]);
@@ -575,6 +702,13 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     echo '<p class="fe-int fe-nc" id="feNc" hidden></p>';
     echo '<p class="fe-int fe-rem-aviso" id="feRem" hidden></p>';
     echo '<p class="fe-reg-arca" id="feNroArca" hidden></p>';
+    if (!$reg && !$fis) {
+        echo '<div class="fe-modal" id="fePreModal" hidden><div class="fe-modal-box" role="dialog" aria-labelledby="fePreTit">';
+        echo '<h3 id="fePreTit">Presupuestos</h3>';
+        echo '<div class="cat-scroll"><table class="cat-det" id="tblPre"><thead><tr><th>Fecha</th><th>Número</th><th>Cliente</th><th>Total</th><th></th></tr></thead><tbody></tbody></table></div>';
+        echo '<div class="form-actions"><button type="button" class="btn" id="btnPreAgregar" hidden>Agregar</button><button type="button" class="btn ghost" id="btnPreCerrar">Cerrar (Esc)</button></div>';
+        echo '</div></div>';
+    }
     echo '<div class="fe-modal" id="feRemModal" hidden><div class="fe-modal-box" role="dialog" aria-labelledby="feRemTit">';
     echo '<h3 id="feRemTit">Remitos sin facturar · marcá los que entran en esta factura</h3>';
     echo '<div class="cat-scroll"><table class="cat-det" id="tblRemOrig"><thead><tr><th></th><th>Fecha</th><th>Remito</th><th>Artículos</th><th>Total</th></tr></thead><tbody></tbody></table></div>';
@@ -721,11 +855,17 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     litoral_cli_sec_close();
 
     echo '<div id="feOk" class="fe-ok" hidden></div>';
+    if (!$reg && !$fis) {
+        echo '<label class="check fe-pre-chk" for="fPre"><input type="checkbox" id="fPre" disabled> Es presupuesto</label>';
+    }
     echo '<div class="form-actions">';
     echo '<button type="button" class="btn" id="btnGrabar" disabled>' . ($reg ? 'F8 - Registrar' : 'F8 - Grabar') . '</button>';
     echo '<button type="button" class="btn secondary" id="btnRem"' . ($reg ? ' hidden' : '') . '>F9 - Remito</button>';
     echo '<button type="button" class="btn secondary" id="btnNc"' . ($reg ? ' hidden' : '') . '>F10 - Nota de Crédito</button>';
     echo '<button type="button" class="btn ghost" id="btnCancelar">Cancelar</button>';
+    if (!$reg && !$fis) {
+        echo '<button type="button" class="btn secondary fe-pre-btn" id="btnPres">Presupuestos</button>';
+    }
     echo '</div></section></div>';
 
     $cfg = ['modPrecio' => $conf['mod_precio'], 'contStock' => $conf['cont_stock'], 'dmax' => $conf['dmax'], 'dumax' => $conf['dumax'], 'listas' => $listas,
@@ -799,6 +939,13 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
   function remito() {
     var o = el('fTal').selectedOptions[0];
     return !!o && o.getAttribute('data-rem') === '1';
+  }
+  function presupuesto() {
+    var c = el('fPre');
+    return !!c && c.checked;
+  }
+  function opPre() {
+    return el('fTal').querySelector('option[data-pre="1"]');
   }
   function credito() {
     var o = el('fTal').selectedOptions[0];
@@ -968,7 +1115,10 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     total = r2(total);
     var box = el('feTot');
     var h = '';
-    if (remito()) {
+    var difPre = dets.filter(function (r) { return r.pre && r.prePu != null && Math.abs(r.base - r.prePu) > 0.009; });
+    if (presupuesto()) {
+      h += '<p class="fe-tot-note">Presupuesto: no descuenta stock, no mueve caja y no va a ARCA. F8 lo graba.</p>';
+    } else if (remito()) {
       h += '<p class="fe-tot-note">Remito: descuenta stock, no se cobra ni va a ARCA. Se factura después desde el aviso del cliente.</p>';
     } else if (interno()) {
       h += '<p class="fe-tot-note">Comprobante interno: no se informa a ARCA ni discrimina IVA.</p>';
@@ -985,6 +1135,10 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
       });
       if (ng > 0) h += '<div><span>No gravado / exento</span><strong>' + money(r2(ng)) + '</strong></div>';
       if (!h) h = '<div><span>Neto</span><strong>0,00</strong></div><div><span>IVA</span><strong>0,00</strong></div>';
+    }
+    if (difPre.length && !presupuesto()) {
+      h += '<p class="fe-tot-note">Cambio de precios, no impide facturar. Se carga el precio de hoy: '
+        + difPre.map(function (r) { return esc(r.codigo) + ' presupuesto ' + money(r.prePu) + ' · hoy ' + money(r.base); }).join(' · ') + '.</p>';
     }
     var errCli = cli && !interno() ? (CFG.reg ? cli.percError : cli.ivaError || cli.percError) : '';
     if (errCli) {
@@ -1180,7 +1334,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     dets.forEach(function (r) { if (r.rem && rems.indexOf(r.rem) < 0) rems.push(r.rem); });
     return {
       fecha: val('fFec'), cli: cli ? cli.codigo : '', lista: val('fLis'), tal: val('fTal'), dto: val('fDto'),
-      dets: dets.filter(function (r) { return !r.rem; }).map(function (r) { return { codigo: r.codigo, nombre: r.nombre, cant: r.cant, um: r.um || 1, bonif: r.bonif, pu: r.base, extra: r.extra || '', series: r.series || [], compSer: r.compSer || {} }; }),
+      dets: dets.filter(function (r) { return !r.rem; }).map(function (r) { return { codigo: r.codigo, nombre: r.nombre, cant: r.cant, um: r.um || 1, bonif: r.bonif, pu: r.base, extra: r.extra || '', series: r.series || [], compSer: r.compSer || {}, pre: r.pre || 0 }; }),
       rems: rems,
       pago: remito() ? { efectivo: 0, ctacte: 0 } : pagoBody(),
       reg: CFG.reg ? { nro: nroReg(), cae: val('fCae'), caeVto: val('fCaeVto') } : null
@@ -1454,7 +1608,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     if (nc) { renderDetsNc(); return; }
     var tb = document.querySelector('#tblFe tbody');
     var uni = 0, desc = 0, tot = 0;
-    var remVisto = {};
+    var remVisto = {}, preVisto = {};
     tb.innerHTML = dets.map(function (r, i) {
       var c = calcRow(r);
       uni += r.cant; desc += Math.max(c.desc, 0); tot += c.total;
@@ -1472,12 +1626,17 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
       }
       var h = '<tr data-i="' + i + '"' + (r.kit ? ' class="fe-kit"' : '') + '><td>' + esc(r.codigo) + '</td><td>' + esc(r.nombre)
         + (r.kit ? ' <span class="fe-tag">Kit' + (r.kitDto ? (r.kitDtoTipo === '$' ? ' −$' + money(r.kitDto) : ' −' + tasaTxt(r.kitDto) + '%') : '') + '</span>' : '')
-        + (r.base > r.lista ? ' <span class="fe-tag">precio modificado</span>' : '')
+        + (r.pre ? ' <span class="fe-tag fe-tag-pre">Presupuesto ' + esc(r.preNro) + '</span>' : '')
+        + (r.pre && r.prePu != null && Math.abs(r.base - r.prePu) > 0.009 ? ' <span class="fe-tag fe-tag-pre-aviso">presupuesto ' + money(r.prePu) + '</span>' : '')
+        + (!r.pre && r.base > r.lista ? ' <span class="fe-tag">precio modificado</span>' : '')
         + (r.extra ? '<div class="fe-extra">' + esc(r.extra) + '</div>' : '')
         + serieRen(r, editando)
         + '</td><td>' + corto(r.cant) + '</td><td>' + esc(r.umed) + '</td><td>' + money(r.lista) + '</td><td>'
         + (r.bonif ? corto(r.bonif) : '') + '</td><td>' + money(c.pu) + '</td><td>' + (c.desc > 0 ? money(c.desc) : '') + '</td><td><strong>'
-        + money(c.total) + '</strong></td><td>' + (editando ? '<span class="fe-acc"><button type="button" class="btn ghost btnEditar">Editar</button><button type="button" class="btn ghost btnQuitar">Quitar</button></span>' : '') + '</td></tr>';
+        + money(c.total) + '</strong></td><td>' + (editando ? '<span class="fe-acc">'
+          + (r.pre && !preVisto[r.pre] ? '<button type="button" class="btn ghost btnQuitarPre" data-pre="' + r.pre + '">Quitar presupuesto</button>' : '')
+          + '<button type="button" class="btn ghost btnEditar">Editar</button><button type="button" class="btn ghost btnQuitar">Quitar</button></span>' : '') + '</td></tr>';
+      if (r.pre) preVisto[r.pre] = true;
       (r.comps || []).forEach(function (k) {
         h += '<tr class="fe-comp" data-i="' + i + '"><td>' + esc(k.codigo) + '</td><td>' + esc(k.nombre) + (k.serie ? serieCompRen(r, k, editando) : '') + '</td><td>' + corto(k.cant * r.cant)
           + '</td><td></td><td colspan="6"></td></tr>';
@@ -1496,6 +1655,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     ['fFec', 'fCli', 'fLis', 'fTal', 'fDto', 'fArt', 'fCan', 'fBon', 'fPu', 'btnGrabar', 'btnNc', 'btnRem', 'fNro', 'fCae', 'fCaeVto', 'btnRegArca', 'btnExtra']
       .forEach(function (id) { var n = el(id); if (n) n.disabled = !on; });
     if (on && CFG.reg && interno()) ['fCae', 'fCaeVto', 'btnRegArca'].forEach(function (id) { el(id).disabled = true; });
+    syncPre();
     if (CFG.fis) el('fFec').disabled = true;
     if (!CFG.dmax) { el('fDto').disabled = true; el('fDto').placeholder = 'Sin permiso'; }
     if (!CFG.dumax) { el('fBon').disabled = true; el('fBon').placeholder = 'Sin permiso'; }
@@ -1608,6 +1768,8 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     cerrarCobro();
     el('feNc').hidden = true;
     el('feRem').hidden = true;
+    if (el('fPre')) el('fPre').checked = false;
+    if (el('fePreModal')) el('fePreModal').hidden = true;
     el('feNroArca').hidden = true;
     nroBloq = '';
     nroCtl = {};
@@ -1633,7 +1795,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
   }
 
   var TAL_NOM = { FC: ['Factura', 'fac'], NC: ['Nota de crédito', 'nc'], PE: ['Comprobante interno', 'int'], DV: ['Devolución interna', 'nc'], RE: ['Remito', 'rem'],
-    TF: ['Tique factura', 'fac'], TN: ['Tique nota de crédito', 'nc'] };
+    PR: ['Presupuesto', 'pre'], TF: ['Tique factura', 'fac'], TN: ['Tique nota de crédito', 'nc'] };
   function pintarTalVer() {
     var o = el('fTal').selectedOptions[0];
     var box = el('fTalVer');
@@ -1688,7 +1850,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     pintarTalVer();
     controlNro(false);
     setVal('fPv', o && o.getAttribute('data-pv') ? o.getAttribute('data-pv').padStart(5, '0') : '');
-    el('feInt').hidden = !interno() || remito() || !!nc;
+    el('feInt').hidden = !interno() || remito() || presupuesto() || !!nc;
     el('fichaFe').classList.toggle('fe-modo-int', interno() && !nc);
     if (CFG.reg) {
       el('feInt').hidden = true;
@@ -1706,16 +1868,58 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     dets.forEach(function (r) { if (r.rem) usados[r.rem] = 1; });
     var nUsados = Object.keys(usados).length;
     var quedan = cli ? cli.remPend - nUsados : 0;
-    if (!cli || nc || remito() || (credito() && !nUsados) || (quedan <= 0 && !nUsados)) { box.hidden = true; return; }
+    if (!cli || nc || remito() || presupuesto() || (credito() && !nUsados) || (quedan <= 0 && !nUsados)) { box.hidden = true; return; }
     box.innerHTML = (nUsados ? '<strong>' + nUsados + ' remito(s) en esta factura</strong>: no vuelven a descontar stock; al grabar quedan facturados. ' : '')
       + (quedan > 0 ? '<strong>' + esc(cli.razon) + '</strong> tiene <strong>' + quedan + ' remito(s) sin facturar</strong>. '
         + '<button type="button" class="btn secondary btnVerRem">Elegir remitos</button>' : '');
     box.hidden = false;
   }
   var talFiscal = '';
+  var talAntes = '';
+  function syncPre() {
+    var c = el('fPre');
+    if (!c) return;
+    var puede = editando && !!cli && !nc && !!opPre();
+    if (!puede && c.checked) c.checked = false;
+    c.disabled = !puede;
+    c.title = puede ? 'Al marcarlo, F8 graba un presupuesto (PRE). Remito y nota de crédito quedan afuera.' : 'Se habilita cuando hay un cliente y el talonario PRE.';
+    var on = c.checked;
+    if (el('btnRem')) el('btnRem').disabled = !editando || on || !!nc;
+    if (el('btnNc')) el('btnNc').disabled = !editando || on || !!nc;
+    var hint = el('feCobHint');
+    if (hint && !CFG.reg) {
+      hint.textContent = on
+        ? 'Es presupuesto: F8 graba el presupuesto. No abre el cobro, no descuenta stock y no va a ARCA.'
+        : 'F8 abre el cobro: efectivo, tarjeta, transferencia, cheque, cuenta corriente u otros, o una mezcla.';
+    }
+  }
+  function marcarPresupuesto(on) {
+    var pre = opPre();
+    if (on) {
+      if (dets.some(function (r) { return r.pre; })) { say('Hay presupuestos cargados para facturar. Quitarlos antes de armar uno nuevo.'); return false; }
+      if (!pre) { say('No hay talonario PRE en esta sucursal (Tablas Generales › Talonarios).'); return false; }
+      if (nc) { say('Estás en una nota de crédito: Cancelar para volver a facturar.'); return false; }
+      if (hayRems()) { say('Esta factura trae remitos: quitalos antes de hacer un presupuesto.'); return false; }
+      var actual = val('fTal');
+      if (actual && actual !== pre.value && !remito()) talAntes = actual;
+      else if (remito() && talFiscal) talAntes = talFiscal;
+      el('fTal').value = pre.value;
+      say('Presupuesto: al grabar no descuenta stock, no mueve caja y no va a ARCA.');
+    } else if (pre && val('fTal') === pre.value) {
+      var ops = Array.prototype.slice.call(el('fTal').options);
+      var volver = ops.filter(function (o) { return o.value === talAntes && o.getAttribute('data-pre') !== '1'; })[0]
+        || ops.filter(function (o) { return o.getAttribute('data-int') !== '1'; })[0];
+      if (volver) el('fTal').value = volver.value;
+      say('Volviste a ' + (interno() ? 'comprobante interno.' : CFG.fis ? 'tique fiscal.' : 'factura electrónica.'));
+    }
+    pintarTal();
+    syncPre();
+    return true;
+  }
   function alternarRemito() {
     var ops = Array.prototype.slice.call(el('fTal').options);
     var rem = ops.filter(function (o) { return o.getAttribute('data-rem') === '1'; })[0];
+    if (presupuesto()) { say('Estás armando un presupuesto: destildá Es presupuesto para volver a facturar.'); return; }
     if (nc) { say('Estás en una nota de crédito: Cancelar para volver a facturar.'); return; }
     if (!cli) { say('Elegí primero el cliente.'); el('fCli').focus(); return; }
     if (!rem) { say('No hay talonario REM en esta sucursal (Tablas Generales › Talonarios).'); return; }
@@ -1736,7 +1940,8 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
   }
   function alternarInterno() {
     var ops = Array.prototype.slice.call(el('fTal').options);
-    var int = ops.filter(function (o) { return o.getAttribute('data-int') === '1' && o.getAttribute('data-rem') !== '1'; })[0];
+    var int = ops.filter(function (o) { return o.getAttribute('data-int') === '1' && o.getAttribute('data-rem') !== '1' && o.getAttribute('data-pre') !== '1'; })[0];
+    if (presupuesto()) { say('Estás armando un presupuesto: destildá Es presupuesto para volver a facturar.'); return; }
     if (nc) { say('Estás en una nota de crédito: Cancelar para volver a facturar.'); return; }
     if (!cli) { say('Elegí primero el cliente.'); el('fCli').focus(); return; }
     if (!int) { say('No hay talonario interno (PED) en esta sucursal.'); return; }
@@ -1770,10 +1975,16 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
       } else {
         el('fTal').innerHTML = cli.tals.map(function (t) {
           return '<option value="' + esc(t.cod) + '" data-letra="' + esc(t.letra) + '" data-pv="' + esc(t.pv) + '"' + (t.interno ? ' data-int="1"' : '') + (t.remito ? ' data-rem="1"' : '')
-            + (t.cod === cli.sugerido ? ' selected' : '') + '>' + esc(t.cod) + ' · ' + esc(t.des) + '</option>';
+            + (t.presupuesto ? ' data-pre="1"' : '') + (t.cod === cli.sugerido ? ' selected' : '') + '>' + esc(t.cod) + ' · ' + esc(t.des) + '</option>';
         }).join('');
+        if (presupuesto()) {
+          var preOp = opPre();
+          if (preOp) el('fTal').value = preOp.value;
+          else el('fPre').checked = false;
+        }
       }
       pintarTal();
+      syncPre();
       if (cli.lista && cli.lista !== '0' && el('fLis').querySelector('option[value="' + cli.lista + '"]') && cli.lista !== val('fLis')) {
         el('fLis').value = cli.lista;
         cambiarLista();
@@ -2109,6 +2320,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
   el('feRem').addEventListener('click', function (e) { if (e.target.closest('.btnVerRem')) abrirRem(); });
   function abrirNc() {
     if (!editando || grabando) return;
+    if (presupuesto()) { say('Estás armando un presupuesto: destildá Es presupuesto para hacer una nota de crédito.'); return; }
     if (!cli) { say('Elegí primero el cliente.'); el('fCli').focus(); return; }
     if (nc) { say('Ya estás en una nota de crédito: Cancelar para salir.'); return; }
     getJ(BASE + 'nc-lista&cli=' + encodeURIComponent(cli.codigo)).then(function (d) {
@@ -2283,7 +2495,12 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
       if (!cae && !window.confirm('¿Registrar el ' + val('fTal') + ' sin CAE?\n\nUn comprobante electrónico siempre tiene CAE (tocá "Consultar en ARCA" para traerlo). '
         + 'Dejalo vacío solo si es un tique de impresora fiscal.')) { el('fCae').focus(); return; }
     }
-    if (!dets.length) { falta('fArt', 'La factura no tiene renglones.'); return; }
+    if (!dets.length) { falta('fArt', presupuesto() ? 'El presupuesto no tiene renglones.' : 'La factura no tiene renglones.'); return; }
+    if (presupuesto()) {
+      if (!window.confirm('¿Grabar el presupuesto ' + val('fTal') + ' por $ ' + money(totalFac) + ' a ' + cli.razon + '?\nNo descuenta stock, no mueve caja y no va a ARCA.')) return;
+      enviar(cuerpoFac());
+      return;
+    }
     if (faltanSeries()) {
       if (pidiendoSeries) return;
       pidiendoSeries = true;
@@ -2343,7 +2560,12 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
         nueva(true);
         return;
       }
-      if (f.interno) {
+      if (f.presupuesto) {
+        el('feOk').innerHTML = '<strong>Presupuesto ' + esc(f.nro) + ' grabado</strong> · sin CAE · no movió stock ni caja · Total $ ' + money(f.total)
+          + '<div class="fe-ok-acc"><a class="btn" target="_blank" href="dashboardLitoral.php?menu=facturacion&item=fac-ver&ajax=pdf&id=' + f.id + '">Imprimir</a>'
+          + '<a class="btn secondary" href="dashboardLitoral.php?menu=facturacion&item=fac-ver&id=' + f.id + '">Enviar por correo</a></div>';
+        verOk();
+      } else if (f.interno) {
         var ped = !f.remito;
         el('feOk').innerHTML = '<strong>' + (f.remito ? 'Remito ' : 'Pedido ') + esc(f.nro) + ' grabado</strong> · '
           + (f.remito ? 'descontó stock, queda pendiente de facturar' : 'sin CAE' + (CFG.pedImp ? ' · ticket enviado a la comandera' : '')) + ' · Total $ ' + money(f.total)
@@ -2360,7 +2582,10 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
         mostrarOk(f, 'Factura');
         if (f.rems) el('feOk').insertAdjacentHTML('afterbegin', '<small>' + f.rems + ' remito(s) facturado(s). </small>');
       }
-      say(f.remito ? 'Remito ' + f.nro + ' grabado.' : f.interno ? 'Comprobante interno ' + f.nro + ' grabado.' : f.fiscal ? 'Tique ' + f.nro + ' impreso y grabado.' : 'Factura ' + f.nro + ' grabada con CAE.');
+      if (f.avisos && f.avisos.length) {
+        el('feOk').insertAdjacentHTML('beforeend', '<br><small>Cambio de precios, no impidió la factura: ' + esc(f.avisos.join(' · ')) + '</small>');
+      }
+      say(f.presupuesto ? 'Presupuesto ' + f.nro + ' grabado.' : f.remito ? 'Remito ' + f.nro + ' grabado.' : f.interno ? 'Comprobante interno ' + f.nro + ' grabado.' : f.fiscal ? 'Tique ' + f.nro + ' impreso y grabado.' : 'Factura ' + f.nro + ' grabada con CAE.');
       nueva(true);
     }).catch(function () {
       cerrarCobro();
@@ -2376,6 +2601,97 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
       });
   }
   el('btnGrabar').addEventListener('click', grabar);
+  if (el('fPre')) {
+    el('fPre').addEventListener('change', function () {
+      if (grabando) { this.checked = !this.checked; return; }
+      if (!marcarPresupuesto(this.checked)) { this.checked = false; syncPre(); }
+    });
+  }
+  if (el('btnPres')) {
+    el('btnPres').addEventListener('click', abrirPresupuestos);
+    el('btnPreCerrar').addEventListener('click', function () { el('fePreModal').hidden = true; });
+    el('btnPreAgregar').addEventListener('click', agregarPresupuestos);
+    el('fePreModal').addEventListener('click', function (e) { if (e.target === this) this.hidden = true; });
+  }
+  var preLista = [];
+  function abrirPresupuestos() {
+    var modal = el('fePreModal');
+    if (!modal) return;
+    el('fePreTit').textContent = cli ? 'Presupuestos de ' + cli.razon : 'Presupuestos';
+    var tb = document.querySelector('#tblPre tbody');
+    var head = document.querySelector('#tblPre thead');
+    var cols = cli ? 6 : 5;
+    head.innerHTML = cli
+      ? '<tr><th></th><th>Fecha</th><th>Número</th><th>Artículos</th><th>Total</th><th></th></tr>'
+      : '<tr><th>Fecha</th><th>Número</th><th>Cliente</th><th>Total</th><th></th></tr>';
+    el('btnPreAgregar').hidden = true;
+    tb.innerHTML = '<tr><td colspan="' + cols + '">Buscando…</td></tr>';
+    modal.hidden = false;
+    var q = cli ? '&cli=' + encodeURIComponent(cli.codigo) + '&lista=' + encodeURIComponent(val('fLis')) : '';
+    getJ(BASE + 'pre-lista' + q).then(function (d) {
+      if (!d.ok) { tb.innerHTML = '<tr><td colspan="' + cols + '">' + esc(d.error || 'No se pudieron leer.') + '</td></tr>'; return; }
+      var usados = {};
+      dets.forEach(function (r) { if (r.pre) usados[r.pre] = 1; });
+      preLista = (d.items || []).filter(function (o) { return !usados[o.id]; });
+      if (!preLista.length) {
+        tb.innerHTML = '<tr><td colspan="' + cols + '">' + (cli ? 'Este cliente no tiene presupuestos pendientes de facturar.' : 'No hay presupuestos pendientes de facturar.') + '</td></tr>';
+        return;
+      }
+      el('btnPreAgregar').hidden = !cli;
+      tb.innerHTML = preLista.map(function (o, i) {
+        var arts = (o.lineas || []).map(function (l) { return corto(l.cant) + ' × ' + l.codigo; }).join(', ');
+        var ver = '<a class="btn ghost" target="_blank" href="dashboardLitoral.php?menu=facturacion&item=fac-ver&ajax=pdf&id=' + o.id + '">Ver</a>';
+        var fec = esc((o.fecha || '').split('-').reverse().join('/'));
+        if (!cli) {
+          return '<tr><td>' + fec + '</td><td>' + esc(o.nro) + '</td><td>' + esc((o.cli ? o.cli + ' · ' : '') + o.razon) + '</td><td><strong>' + money(o.total) + '</strong></td><td>' + ver + '</td></tr>';
+        }
+        return '<tr><td><input type="checkbox" class="chkPre" data-i="' + i + '" aria-label="Agregar presupuesto ' + esc(o.nro) + '"></td><td>'
+          + fec + '</td><td>' + esc(o.nro) + '</td><td>' + esc(arts) + '</td><td><strong>' + money(o.total) + '</strong></td><td>' + ver + '</td></tr>';
+      }).join('');
+    }).catch(function () { tb.innerHTML = '<tr><td colspan="' + cols + '">No se pudieron leer los presupuestos.</td></tr>'; });
+  }
+  function agregarPresupuestos() {
+    if (!cli) { say('Elegí primero el cliente.'); return; }
+    if (presupuesto() || nc || remito()) { say('Volvé a la factura para levantar presupuestos.'); return; }
+    var n = 0, avisos = [];
+    document.querySelectorAll('#tblPre .chkPre').forEach(function (c) {
+      if (!c.checked) return;
+      var o = preLista[Number(c.getAttribute('data-i'))];
+      if (!o) return;
+      var entro = 0;
+      (o.lineas || []).forEach(function (l) {
+        var hoy = l.comodin ? l.pu : l.lista;
+        if (!l.comodin && !(hoy > 0)) {
+          avisos.push(o.nro + ' · ' + l.codigo + ' ' + l.nombre + ': no tiene precio en la lista de hoy, no se cargó.');
+          return;
+        }
+        if (!l.comodin && Math.abs(hoy - l.pu) > 0.009) {
+          avisos.push(o.nro + ' · ' + l.codigo + ' ' + l.nombre + ': en el presupuesto $ ' + money(l.pu) + ' y hoy la lista está en $ ' + money(hoy) + '. Se carga el precio de hoy.');
+        }
+        dets.push({
+          pre: o.id, preNro: o.nro, prePu: l.pu, codigo: l.codigo, nombre: l.nombre, umed: l.umed, kit: !!l.kit, comodin: !!l.comodin,
+          comps: l.comps || [], partes: l.partes || [], cant: l.cant, um: l.um || 1, eq: l.eq || 1, um2: l.um2 || null,
+          pu: hoy, lista: hoy, base: hoy, bonif: 0,
+          stock: l.stock, serie: !!l.serie, series: [], compSer: {}, extra: l.extra || ''
+        });
+        entro++;
+      });
+      if (entro) n++;
+    });
+    if (!n) {
+      say(avisos.length ? avisos[0] : 'Marcá al menos un presupuesto.');
+      if (avisos.length) window.alert(avisos.join('\n'));
+      return;
+    }
+    el('fePreModal').hidden = true;
+    renderDets();
+    if (avisos.length) {
+      say('Se cargó el precio de hoy. El cambio contra el presupuesto no impide facturar.');
+      window.alert('Cambio de precios. No impide facturar: se carga el precio de hoy.\n\n' + avisos.join('\n'));
+    } else {
+      say(n + (n === 1 ? ' presupuesto agregado.' : ' presupuestos agregados.') + ' Los importes coinciden con la lista de hoy.');
+    }
+  }
   if (CFG.reg) {
     el('btnRegArca').addEventListener('click', consultarArca);
     el('fNro').addEventListener('input', function () { var v = this.value.replace(/\D/g, ''); if (this.value !== v) this.value = v; pintarArca(); });
@@ -2399,6 +2715,7 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
       if (/^F\d+$/.test(e.key)) e.preventDefault();
       return;
     }
+    if (e.key === 'Escape' && el('fePreModal') && !el('fePreModal').hidden) { el('fePreModal').hidden = true; return; }
     if (e.key === 'Escape' && !el('feNcModal').hidden) { cerrarModal(); return; }
     if (e.key === 'Escape' && !el('feRemModal').hidden) { el('feRemModal').hidden = true; return; }
     if (e.key === 'Escape' && el('feExtraModal') && !el('feExtraModal').hidden) { cerrarExtra(false); return; }
@@ -2504,6 +2821,13 @@ function litoral_sim_fac_emitir($reg = false, $fis = false)
     var id = Number(b.getAttribute('data-rem'));
     dets = dets.filter(function (r) { return r.rem !== id; });
     avisoRem();
+    renderDets();
+  });
+  el('tblFe').addEventListener('click', function (e) {
+    var b = e.target.closest('.btnQuitarPre');
+    if (!b || !editando) return;
+    var id = Number(b.getAttribute('data-pre'));
+    dets = dets.filter(function (r) { return r.pre !== id; });
     renderDets();
   });
   el('tblFe').addEventListener('dblclick', function (e) {
