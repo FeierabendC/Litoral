@@ -260,6 +260,18 @@ function litoral_fp_logo_marco(FPDF $pdf, $forma, $logoImg, $logoW, $logoH, $don
             $out = ['x' => 44, 'w' => 50];
         }
     }
+    if ($donde === 'tarjeta') {
+        if ($forma === 'H') {
+            $box = [14, 30, 28, 12, 2.5];
+            $out = ['x' => 46, 'w' => 148];
+        } elseif ($forma === 'Q') {
+            $box = [14, 30, 18, 18, 3];
+            $out = ['x' => 36, 'w' => 158];
+        } else {
+            $box = [14, 30, 18, 18, 9];
+            $out = ['x' => 36, 'w' => 158];
+        }
+    }
     [$x, $y, $w, $h, $r] = $box;
     $pdf->SetFillColor(255, 255, 255);
     $pdf->RoundedRect($x, $y, $w, $h, $r, 'F');
@@ -278,6 +290,7 @@ function litoral_fp_logo_marco(FPDF $pdf, $forma, $logoImg, $logoW, $logoH, $don
         } catch (Throwable $e) {
         }
     }
+    $out['box'] = $box;
     return $out;
 }
 
@@ -321,11 +334,51 @@ function litoral_fp_pdf(PDO $pdo, $id)
 
     $par = litoral_par_get($pdo);
     $formaLogo = function_exists('litoral_emp_logo_forma') ? litoral_emp_logo_forma($pdo) : 'C';
+    $palId = function_exists('litoral_emp_paleta') ? litoral_emp_paleta($pdo) : 'azul';
+    $diseno = function_exists('litoral_emp_diseno') ? litoral_emp_diseno($pdo) : 'A';
+    $pal = function_exists('litoral_emp_paleta_colores')
+        ? litoral_emp_paleta_colores($palId)
+        : ['navy' => [6, 26, 58], 'mid' => [11, 61, 122], 'acc' => [23, 105, 201], 'suave' => [243, 246, 251]];
+    $navy = $pal['navy'];
+    $azul = $pal['mid'];
+    $suave = $pal['suave'];
     $leyenda = 'ORIGINAL';
-    $cabecera = function () use ($pdf, $f, $emp, $par, $letra, $tipoNom, $homo, $interno, $esPre, $navy, $logoImg, &$logoW, &$logoH, $formaLogo, &$leyenda) {
+    $cabecera = function () use ($pdf, $f, $emp, $par, $letra, $tipoNom, $homo, $interno, $esPre, $navy, $azul, $suave, $gris, $pal, $diseno, $logoImg, &$logoW, &$logoH, $formaLogo, &$leyenda) {
         $pdf->AddPage();
-        $pdf->Degradado(10, 10, 190, 38, 4, [[6, 26, 58], [11, 61, 122], [23, 105, 201]]);
-        $marco = litoral_fp_logo_marco($pdf, $formaLogo, $logoImg, $logoW, $logoH, 'fac');
+        if ($diseno === 'B') {
+            $pdf->SetFillColor($pal['acc'][0], $pal['acc'][1], $pal['acc'][2]);
+            $pdf->Rect(10, 10, 190, 2.6, 'F');
+        } elseif ($diseno === 'D') {
+            $pdf->SetFillColor($navy[0], $navy[1], $navy[2]);
+            $pdf->Rect(0, 0, 8, 297, 'F');
+        } elseif ($diseno === 'C') {
+            $pdf->SetFillColor($navy[0], $navy[1], $navy[2]);
+            $pdf->RoundedRect(10, 10, 190, 18, 3, 'F');
+            $pdf->SetFillColor(255, 255, 255);
+            $pdf->RoundedRect(148, 12.5, 14, 13, 2, 'F');
+            $pdf->SetTextColor($navy[0], $navy[1], $navy[2]);
+            $pdf->SetFont('Arial', 'B', 16);
+            $pdf->SetXY(148, 14);
+            $pdf->Cell(14, 10, $letra, 0, 0, 'C');
+            $pdf->SetTextColor(255, 255, 255);
+            $pdf->SetFont('Arial', 'B', 11);
+            $pdf->SetXY(46, 12);
+            $pdf->Cell(98, 6, litoral_fp_t($tipoNom), 0, 0, 'R');
+            [$pvR, $nroR] = array_pad(explode('-', preg_replace('/^\S+\s+/', '', $f['nro'])), 2, '');
+            $pdf->SetFont('Arial', '', 8);
+            $pdf->SetXY(46, 18.2);
+            $pdf->Cell(98, 5, litoral_fp_t('N° ' . $pvR . '-' . $nroR . '  ·  ' . litoral_fp_fec($f['fecha'])), 0, 0, 'R');
+        } else {
+            $pdf->Degradado(10, 10, 190, 38, 4, [$pal['navy'], $pal['mid'], $pal['acc']]);
+        }
+        $marco = litoral_fp_logo_marco($pdf, $formaLogo, $logoImg, $logoW, $logoH, $diseno === 'C' ? 'tarjeta' : 'fac');
+        if ($diseno === 'B' && !empty($marco['box'])) {
+            [$bx, $by, $bw, $bh, $br] = $marco['box'];
+            $pdf->SetDrawColor($pal['acc'][0], $pal['acc'][1], $pal['acc'][2]);
+            $pdf->SetLineWidth(0.35);
+            $pdf->RoundedRect($bx, $by, $bw, $bh, $br, 'S');
+            $pdf->SetLineWidth(0.2);
+        }
 
         $razon = ($emp['fantasia'] ?? '') !== '' ? $emp['fantasia'] : ($emp['razon'] ?? '');
         $dom = trim(($emp['calle'] ?? '') . ' ' . (($emp['numero'] ?? '0') !== '0' ? $emp['numero'] : ''));
@@ -352,48 +405,88 @@ function litoral_fp_pdf(PDO $pdo, $id)
         }
         $lin = array_slice(array_values(array_filter($lin)), 0, 7);
         $paso = count($lin) > 6 ? 3.35 : 3.9;
-        $pdf->SetTextColor(255, 255, 255);
+        $claro = $diseno === 'A';
+        $pdf->SetTextColor($claro ? 255 : 25, $claro ? 255 : 35, $claro ? 255 : 50);
         $pdf->SetFont('Arial', 'B', 13);
-        $pdf->SetXY($marco['x'], 14);
-        $pdf->Cell($marco['w'], 7, litoral_fp_t(litoral_fp_corta($pdf, $razon, $marco['w'])));
-        $pdf->SetTextColor(205, 220, 240);
+        $yNom = $diseno === 'C' ? 30 : 14;
+        $pdf->SetXY($marco['x'], $yNom);
+        $pdf->Cell($diseno === 'C' ? 150 : $marco['w'], 7, litoral_fp_t(litoral_fp_corta($pdf, $razon, $diseno === 'C' ? 148 : $marco['w'])));
+        $pdf->SetTextColor($claro ? 205 : $gris[0], $claro ? 220 : $gris[1], $claro ? 240 : $gris[2]);
         $pdf->SetFont('Arial', '', count($lin) > 6 ? 7 : 7.5);
-        $yy = 22;
+        $yy = $diseno === 'C' ? 37 : 22;
+        $anchoLin = $diseno === 'C' ? 150 : $marco['w'];
         foreach ($lin as $l) {
+            if ($yy > 50) {
+                break;
+            }
             $pdf->SetXY($marco['x'], $yy);
-            $pdf->Cell($marco['w'], $paso - 0.1, litoral_fp_t(litoral_fp_corta($pdf, $l, $marco['w'])));
+            $pdf->Cell($anchoLin, $paso - 0.1, litoral_fp_t(litoral_fp_corta($pdf, $l, $anchoLin - 2)));
             $yy += $paso;
         }
 
-        $pdf->SetFillColor(255, 255, 255);
-        $pdf->RoundedRect(96, 14, 18, 18, 3, 'F');
-        $pdf->SetTextColor($navy[0], $navy[1], $navy[2]);
-        $pdf->SetFont('Arial', 'B', 24);
-        $pdf->SetXY(96, 16);
-        $pdf->Cell(18, 12, $letra, 0, 0, 'C');
-        $pdf->SetTextColor(255, 255, 255);
-        $pdf->SetFont('Arial', 'B', 6.5);
-        $pdf->SetXY(96, 33.5);
-        $pdf->Cell(18, 4, litoral_fp_t($esPre ? 'PRESUPUESTO' : ($interno ? 'USO INTERNO' : 'COD. ' . str_pad((string)$f['afip'], 3, '0', STR_PAD_LEFT))), 0, 0, 'C');
+        if ($diseno === 'D') {
+            $pdf->SetFillColor($navy[0], $navy[1], $navy[2]);
+            $pdf->RoundedRect(176, 14, 18, 18, 9, 'F');
+            $pdf->SetTextColor(255, 255, 255);
+            $pdf->SetFont('Arial', 'B', 16);
+            $pdf->SetXY(176, 16);
+            $pdf->Cell(18, 14, $letra, 0, 0, 'C');
+        } elseif ($diseno !== 'C') {
+            $pdf->SetFillColor($claro ? 255 : $navy[0], $claro ? 255 : $navy[1], $claro ? 255 : $navy[2]);
+            $pdf->RoundedRect(96, 14, 18, 18, 3, 'F');
+            $pdf->SetTextColor($claro ? $navy[0] : 255, $claro ? $navy[1] : 255, $claro ? $navy[2] : 255);
+            $pdf->SetFont('Arial', 'B', 24);
+            $pdf->SetXY(96, 16);
+            $pdf->Cell(18, 12, $letra, 0, 0, 'C');
+            $pdf->SetTextColor($claro ? 255 : $azul[0], $claro ? 255 : $azul[1], $claro ? 255 : $azul[2]);
+            $pdf->SetFont('Arial', 'B', 6.5);
+            $pdf->SetXY(96, 33.5);
+            $pdf->Cell(18, 4, litoral_fp_t($esPre ? 'PRESUPUESTO' : ($interno ? 'USO INTERNO' : 'COD. ' . str_pad((string)$f['afip'], 3, '0', STR_PAD_LEFT))), 0, 0, 'C');
+        }
 
-        [$pv, $nro] = array_pad(explode('-', preg_replace('/^\S+\s+/', '', $f['nro'])), 2, '');
-        $pdf->SetTextColor(190, 210, 235);
-        $pdf->SetFont('Arial', 'B', 7);
-        $pdf->SetXY(120, 14);
-        $pdf->Cell(76, 4, $leyenda, 0, 0, 'R');
-        $pdf->SetTextColor(255, 255, 255);
-        $pdf->SetFont('Arial', 'B', 17);
-        $pdf->SetXY(120, 18.5);
-        $pdf->Cell(76, 8, litoral_fp_t($tipoNom), 0, 0, 'R');
-        $pdf->SetFont('Arial', 'B', 11);
-        $pdf->SetXY(120, 27);
-        $pdf->Cell(76, 6, litoral_fp_t('N° ' . $pv . '-' . $nro), 0, 0, 'R');
-        $pdf->SetTextColor(205, 220, 240);
-        $pdf->SetFont('Arial', '', 8);
-        $pdf->SetXY(120, 34);
-        $pdf->Cell(76, 4.5, litoral_fp_t('Punto de venta ' . $pv . ' · Comp. ' . $nro), 0, 0, 'R');
-        $pdf->SetXY(120, 38.5);
-        $pdf->Cell(76, 4.5, litoral_fp_t('Fecha de emisión ' . litoral_fp_fec($f['fecha'])), 0, 0, 'R');
+        if ($diseno !== 'C' && $diseno !== 'D') {
+            [$pv, $nro] = array_pad(explode('-', preg_replace('/^\S+\s+/', '', $f['nro'])), 2, '');
+            $pdf->SetTextColor($claro ? 190 : $gris[0], $claro ? 210 : $gris[1], $claro ? 235 : $gris[2]);
+            $pdf->SetFont('Arial', 'B', 7);
+            $pdf->SetXY(120, 14);
+            $pdf->Cell(76, 4, $leyenda, 0, 0, 'R');
+            $pdf->SetTextColor($claro ? 255 : $navy[0], $claro ? 255 : $navy[1], $claro ? 255 : $navy[2]);
+            $pdf->SetFont('Arial', 'B', 17);
+            $pdf->SetXY(120, 18.5);
+            $pdf->Cell(76, 8, litoral_fp_t($tipoNom), 0, 0, 'R');
+            $pdf->SetFont('Arial', 'B', 11);
+            $pdf->SetXY(120, 27);
+            $pdf->Cell(76, 6, litoral_fp_t('N° ' . $pv . '-' . $nro), 0, 0, 'R');
+            $pdf->SetTextColor($claro ? 205 : $gris[0], $claro ? 220 : $gris[1], $claro ? 240 : $gris[2]);
+            $pdf->SetFont('Arial', '', 8);
+            $pdf->SetXY(120, 34);
+            $pdf->Cell(76, 4.5, litoral_fp_t('Punto de venta ' . $pv . ' · Comp. ' . $nro), 0, 0, 'R');
+            $pdf->SetXY(120, 38.5);
+            $pdf->Cell(76, 4.5, litoral_fp_t('Fecha de emisión ' . litoral_fp_fec($f['fecha'])), 0, 0, 'R');
+        } elseif ($diseno === 'D') {
+            [$pv, $nro] = array_pad(explode('-', preg_replace('/^\S+\s+/', '', $f['nro'])), 2, '');
+            $pdf->SetTextColor($gris[0], $gris[1], $gris[2]);
+            $pdf->SetFont('Arial', 'B', 7);
+            $pdf->SetXY(98, 14);
+            $pdf->Cell(74, 4, $leyenda, 0, 0, 'R');
+            $pdf->SetTextColor($navy[0], $navy[1], $navy[2]);
+            $pdf->SetFont('Arial', 'B', 14);
+            $pdf->SetXY(98, 18.5);
+            $pdf->Cell(74, 7, litoral_fp_t($tipoNom), 0, 0, 'R');
+            $pdf->SetFont('Arial', 'B', 10);
+            $pdf->SetXY(98, 26);
+            $pdf->Cell(74, 5, litoral_fp_t('N° ' . $pv . '-' . $nro), 0, 0, 'R');
+            $pdf->SetTextColor($gris[0], $gris[1], $gris[2]);
+            $pdf->SetFont('Arial', '', 8);
+            $pdf->SetXY(98, 32);
+            $pdf->Cell(74, 4.5, litoral_fp_t('Fecha de emisión ' . litoral_fp_fec($f['fecha'])), 0, 0, 'R');
+        }
+        if ($diseno === 'B') {
+            $pdf->SetDrawColor($pal['acc'][0], $pal['acc'][1], $pal['acc'][2]);
+            $pdf->SetLineWidth(0.4);
+            $pdf->Line(10, 50, 200, 50);
+            $pdf->SetLineWidth(0.2);
+        }
 
         if ($f['nc'] && $f['anu'] !== '') {
             $pdf->SetTextColor(70, 85, 105);
@@ -414,8 +507,8 @@ function litoral_fp_pdf(PDO $pdo, $id)
         $pdf->SetTextColor(0, 0, 0);
     };
 
-    $receptor = function () use ($pdf, $f, $azul, $gris) {
-        $pdf->SetFillColor(243, 246, 251);
+    $receptor = function () use ($pdf, $f, $azul, $gris, $suave) {
+        $pdf->SetFillColor($suave[0], $suave[1], $suave[2]);
         $pdf->RoundedRect(10, 56, 190, 27, 3, 'F');
         $pdf->SetTextColor($azul[0], $azul[1], $azul[2]);
         $pdf->SetFont('Arial', 'B', 7);
@@ -460,7 +553,7 @@ function litoral_fp_pdf(PDO $pdo, $id)
         return $y + 7;
     };
 
-    $armar = function () use ($pdf, $f, $cabecera, $receptor, $tablaCab, $cols, $linea, $gris, $letra, $navy, $azul, $cuitEmp, $interno, $esPre, &$tmp) {
+    $armar = function () use ($pdf, $f, $cabecera, $receptor, $tablaCab, $cols, $linea, $gris, $letra, $navy, $azul, $suave, $cuitEmp, $interno, $esPre, &$tmp) {
         $pagDesde = $pdf->PageNo();
         $yTabla = 87;
         $cabecera();
@@ -593,7 +686,7 @@ function litoral_fp_pdf(PDO $pdo, $id)
     }
     // Ley 27.743: en la factura B al consumidor final se informa el IVA contenido.
     if ($letra === 'B') {
-        $pdf->SetFillColor(243, 246, 251);
+        $pdf->SetFillColor($suave[0], $suave[1], $suave[2]);
         $pdf->RoundedRect(10, 236, 104, 20, 3, 'F');
         $pdf->SetTextColor($azul[0], $azul[1], $azul[2]);
         $pdf->SetFont('Arial', 'B', 7.5);

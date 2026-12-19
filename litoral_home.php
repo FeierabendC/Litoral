@@ -118,7 +118,7 @@ function litoral_home_det_ajax()
             foreach (litoral_home_q($pdo, "SELECT id, CONVERT(char(5), hora, 108) AS hora, tal_Cod, tal_Letra, tal_PVta, tal_Nro,
                     cli_cod, cli_razsoc, usuario, ISNULL(total,0) AS total, ISNULL(efectivo,0) AS efe, ISNULL(ctacte,0) AS cc,
                     ISNULL(tarjeta,0) AS tarj, ISNULL(cheques,0) AS cheq, ISNULL(anulado,0) AS anul, ISNULL(CAE,'') AS cae
-                FROM VentasCab WHERE $hoy$w ORDER BY hora, id", $args) as $r) {
+                FROM VentasCab WHERE $hoy$w AND RTRIM(tal_Cod) <> 'PRE' ORDER BY hora, id", $args) as $r) {
                 $tal = $s($r['tal_Cod']);
                 $out[] = ['id' => (int)$r['id'], 'hora' => $s($r['hora']),
                     'comp' => $tal . ' ' . $s($r['tal_Letra']) . ' ' . $s($r['tal_PVta']) . '-' . $s($r['tal_Nro']),
@@ -218,6 +218,7 @@ function litoral_home_data(PDO $pdo = null)
             SUM(CASE WHEN ISNULL(anulado,0) = 1 THEN 0 ELSE ISNULL(ncredito,0) END) AS trf
         FROM VentasCab
         WHERE CAST(fecha AS date) = CAST(GETDATE() AS date)$wV
+          AND RTRIM(tal_Cod) <> 'PRE'
     ", $aV);
     $d['ventas_n'] = (int)litoral_home_num($vta, 'n');
     $d['ventas_neto'] = litoral_home_num($vta, 'neto');
@@ -254,6 +255,7 @@ function litoral_home_data(PDO $pdo = null)
             COUNT(DISTINCT CAST(fecha AS date)) AS dias
         FROM VentasCab
         WHERE ISNULL(anulado,0) = 0
+          AND RTRIM(tal_Cod) <> 'PRE'
           AND fecha >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)
           AND fecha < DATEADD(day, 1, CAST(GETDATE() AS date))$wV
     ", $aV);

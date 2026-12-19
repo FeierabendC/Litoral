@@ -557,6 +557,7 @@ function litoral_emp_grabar(PDO $pdo, array $v)
         $logo = litoral_emp_logo_decode((string)($v['eLogoData'] ?? ''));
     }
     litoral_emp_logo_forma_ensure($pdo);
+    litoral_emp_pdf_estilo_ensure($pdo);
     $pdo->beginTransaction();
     try {
         $was = litoral_sql_upsert($pdo, 'Empresa', ['emp_codigo' => $cod], $data);
@@ -571,6 +572,8 @@ function litoral_emp_grabar(PDO $pdo, array $v)
         } else {
             $pdo->prepare('UPDATE Empresa SET logo_forma = ? WHERE emp_codigo = ?')->execute([$forma, $cod]);
         }
+        $pdo->prepare('UPDATE Empresa SET pdf_paleta = ?, pdf_diseno = ? WHERE emp_codigo = ?')
+            ->execute([litoral_emp_paleta_norm($v['ePaleta'] ?? 'azul'), litoral_emp_diseno_norm($v['eDiseno'] ?? 'A'), $cod]);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -580,7 +583,104 @@ function litoral_emp_grabar(PDO $pdo, array $v)
         'logoUrl' => litoral_emp_logo_url($pdo),
         'logoPropio' => litoral_emp_logo_bytes($pdo) !== null,
         'logoForma' => litoral_emp_logo_forma($pdo),
+        'pdfPaleta' => litoral_emp_paleta($pdo),
+        'pdfDiseno' => litoral_emp_diseno($pdo),
     ]);
+}
+
+/** Paletas y diseños del PDF de la factura. La pantalla no cambia. */
+function litoral_emp_paletas()
+{
+    return [
+        'azul' => ['nom' => 'Azul', 'navy' => [6, 26, 58], 'mid' => [11, 61, 122], 'acc' => [23, 105, 201], 'suave' => [243, 246, 251]],
+        'verde' => ['nom' => 'Verde', 'navy' => [12, 48, 36], 'mid' => [15, 92, 62], 'acc' => [31, 138, 91], 'suave' => [241, 248, 244]],
+        'bordo' => ['nom' => 'Bordó', 'navy' => [59, 16, 32], 'mid' => [122, 35, 64], 'acc' => [163, 59, 85], 'suave' => [251, 243, 245]],
+        'grafito' => ['nom' => 'Grafito', 'navy' => [28, 36, 48], 'mid' => [58, 70, 88], 'acc' => [92, 107, 128], 'suave' => [244, 246, 248]],
+        'terracota' => ['nom' => 'Terracota', 'navy' => [58, 36, 24], 'mid' => [138, 75, 47], 'acc' => [196, 106, 58], 'suave' => [251, 246, 241]],
+    ];
+}
+
+function litoral_emp_disenos()
+{
+    return ['A' => 'Clásico', 'B' => 'Limpio', 'C' => 'Tarjeta', 'D' => 'Lateral'];
+}
+
+function litoral_emp_paleta_norm($v)
+{
+    $v = strtolower(trim((string)$v));
+    if (isset(litoral_emp_paletas()[$v])) {
+        return $v;
+    }
+    if (preg_match('/^#?[0-9a-f]{6}$/', $v)) {
+        return '#' . ltrim($v, '#');
+    }
+    return 'azul';
+}
+
+function litoral_emp_mezcla(array $a, array $b, $t)
+{
+    $out = [];
+    foreach ($a as $i => $n) {
+        $out[] = (int)round($n + (($b[$i] - $n) * $t));
+    }
+    return $out;
+}
+
+/** Paleta nombrada, o una armada a partir del color que eligió en el picker. */
+function litoral_emp_paleta_colores($id)
+{
+    $todas = litoral_emp_paletas();
+    if (isset($todas[$id])) {
+        return $todas[$id];
+    }
+    $hex = ltrim((string)$id, '#');
+    if (!preg_match('/^[0-9a-f]{6}$/', $hex)) {
+        return $todas['azul'];
+    }
+    $rgb = [hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2))];
+    return [
+        'nom' => 'Elegido',
+        'acc' => $rgb,
+        'mid' => litoral_emp_mezcla($rgb, [0, 0, 0], 0.28),
+        'navy' => litoral_emp_mezcla($rgb, [0, 0, 0], 0.55),
+        'suave' => litoral_emp_mezcla($rgb, [255, 255, 255], 0.88),
+    ];
+}
+
+function litoral_emp_diseno_norm($v)
+{
+    $v = strtoupper(substr(trim((string)$v), 0, 1));
+    return isset(litoral_emp_disenos()[$v]) ? $v : 'A';
+}
+
+function litoral_emp_pdf_estilo_ensure(PDO $pdo)
+{
+    static $ok = [];
+    $id = spl_object_id($pdo);
+    if (!empty($ok[$id])) {
+        return;
+    }
+    if ($pdo->query("SELECT COL_LENGTH('Empresa', 'pdf_paleta')")->fetchColumn() === null) {
+        $pdo->exec("ALTER TABLE Empresa ADD pdf_paleta varchar(12) NOT NULL CONSTRAINT DF_Empresa_pdf_paleta DEFAULT 'azul'");
+    }
+    if ($pdo->query("SELECT COL_LENGTH('Empresa', 'pdf_diseno')")->fetchColumn() === null) {
+        $pdo->exec("ALTER TABLE Empresa ADD pdf_diseno char(1) NOT NULL CONSTRAINT DF_Empresa_pdf_diseno DEFAULT 'A'");
+    }
+    $ok[$id] = true;
+}
+
+function litoral_emp_paleta(PDO $pdo)
+{
+    litoral_emp_pdf_estilo_ensure($pdo);
+    $v = $pdo->query('SELECT TOP 1 pdf_paleta FROM Empresa')->fetchColumn();
+    return litoral_emp_paleta_norm($v);
+}
+
+function litoral_emp_diseno(PDO $pdo)
+{
+    litoral_emp_pdf_estilo_ensure($pdo);
+    $v = $pdo->query('SELECT TOP 1 pdf_diseno FROM Empresa')->fetchColumn();
+    return litoral_emp_diseno_norm($v);
 }
 
 /** C círculo (el de ahora), Q cuadrado con puntas redondeadas, H horizontal. */

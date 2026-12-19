@@ -205,57 +205,93 @@ function litoral_sim_correo()
     }
     $mail = litoral_mail_estado($pdo, $emp['codigo']);
     $portal = is_file(__DIR__ . '/portal_litoral_mail_config.php');
+    $nombreEmpresa = $emp['fantasia'] !== '' ? $emp['fantasia'] : $emp['razon'];
+
+    echo '<style>
+    .mail-guia h2 { margin: 0 0 8px; font-size: 1.35rem; }
+    .mail-kicker { margin: 0 0 4px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--teal); }
+    .mail-ayuda { margin: 0 0 14px; max-width: 40rem; color: var(--muted); line-height: 1.45; }
+    .mail-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 42rem; }
+    .mail-op { text-align: left; border: 1px solid var(--line); background: var(--card); color: inherit; border-radius: 12px; padding: 12px 14px; cursor: pointer; font: inherit; }
+    .mail-op b { display: block; }
+    .mail-op span { display: block; margin-top: 3px; color: var(--muted); font-size: .88rem; }
+    .mail-op.is-on { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+    .mail-guia ol { margin: 0 0 14px; padding-left: 1.25rem; max-width: 40rem; line-height: 1.45; }
+    .mail-guia li { margin: 0 0 8px; }
+    .mail-serv { margin: 0 0 14px; max-width: 40rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+    .mail-resumen { max-width: 40rem; margin: 0 0 14px; }
+    .mail-resumen div { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+    .mail-resumen dt { width: 8.5rem; flex: none; color: var(--muted); }
+    .mail-resumen dd { margin: 0; }
+    .mail-campo { max-width: 28rem; margin-bottom: 12px; }
+    .mail-campo label { display: block; margin-bottom: 4px; color: var(--teal); font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .mail-campo input, .mail-campo select { width: 100%; }
+    @media (max-width: 720px) { .mail-ops { grid-template-columns: 1fr; } }
+    </style>';
 
     echo '<section class="abm-ficha" id="fichaMail">';
-    echo '<p class="socio-modo" id="lblModoMail">Modo: Consulta</p>';
-    litoral_cli_sec_open('Remitente');
-    echo '<div class="w4">';
-    litoral_cli_lbl('mFrom', 'Correo emisor', true);
-    echo '<input id="mFrom" type="text" inputmode="email" maxlength="150" autocomplete="off" placeholder="facturacion@empresa.com.ar"></div>';
-    echo '<div class="w4">';
-    litoral_cli_lbl('mNombre', 'Nombre que ve el cliente', false);
-    echo '<input id="mNombre" type="text" maxlength="120" autocomplete="off" placeholder="' . coscal_h($emp['fantasia'] !== '' ? $emp['fantasia'] : $emp['razon']) . '"></div>';
-    echo '<div class="w4 chk-end"><label class="check"><input type="checkbox" id="mCopia"> Mandar copia de cada envío a esta casilla</label></div>';
-    litoral_cli_sec_close();
-
-    litoral_cli_sec_open('Servidor de salida (SMTP)');
-    echo '<div class="w3"><label for="mProv">Proveedor</label><select id="mProv">'
-        . '<option value="">Otro / manual</option><option value="hostinger">Hostinger</option><option value="gmail">Gmail / Google Workspace</option>'
-        . '<option value="outlook">Outlook / Microsoft 365</option></select></div>';
-    echo '<div class="w3">';
-    litoral_cli_lbl('mHost', 'Servidor', true);
-    echo '<input id="mHost" type="text" maxlength="120" autocomplete="off" placeholder="smtp.hostinger.com"></div>';
-    echo '<div class="w2">';
-    litoral_cli_lbl('mPuerto', 'Puerto', true);
-    echo '<select id="mPuerto">';
-    foreach (LITORAL_MAIL_PUERTOS as $p => $l) {
-        echo '<option value="' . $p . '">' . coscal_h($l) . '</option>';
-    }
-    echo '</select></div>';
-    echo '<div class="w4">';
-    litoral_cli_lbl('mUsuario', 'Usuario', false);
-    echo '<input id="mUsuario" type="text" maxlength="150" autocomplete="off" placeholder="Igual al correo emisor"></div>';
-    echo '<div class="w4">';
-    litoral_cli_lbl('mClave', 'Clave de la casilla', true);
-    echo '<input id="mClave" type="password" maxlength="200" autocomplete="new-password" placeholder="Solo al cargarla o cambiarla"></div>';
-    echo '<p class="abm-hint w8" id="mProvHint"></p>';
-    litoral_cli_sec_close();
-
-    litoral_cli_sec_open('Probar');
+    echo '<div id="mailConsulta">';
+    echo '<p class="abm-hint" id="mEstado"></p>';
+    echo '<div class="mail-resumen" id="mailResConsulta" hidden></div>';
+    echo '<div class="cli-grid">';
     echo '<div class="w4"><label for="mPruebaTo">Enviar una prueba a</label><input id="mPruebaTo" type="text" inputmode="email" maxlength="150" autocomplete="off"></div>';
     echo '<div class="w3 chk-end"><button type="button" class="btn secondary" id="btnMailProbar">Enviar correo de prueba</button></div>';
     if ($portal) {
         echo '<div class="w5 chk-end"><button type="button" class="btn ghost" id="btnMailPortal">Usar la cuenta del portal Litoral</button></div>';
     }
-    echo '<p class="abm-hint w12" id="mEstado"></p>';
-    litoral_cli_sec_close();
-
+    echo '</div>';
     echo '<div class="form-actions">';
-    echo '<button type="button" class="btn" id="btnGrabar" disabled>Grabar</button>';
-    echo '<button type="button" class="btn secondary" id="btnModificar">Modificar</button>';
-    echo '<button type="button" class="btn ghost" id="btnCancelar" disabled>Cancelar</button>';
-    echo '</div></section></div>';
-    echo '<script>window.LIT_MAIL = ' . json_encode($mail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . ';</script>';
+    echo '<button type="button" class="btn" id="btnEmpezar">Configurar paso a paso</button>';
+    echo '</div></div>';
+
+    echo '<div id="mailGuia" class="mail-guia" hidden>';
+    echo '<p class="mail-kicker" id="mailKicker">Paso 1</p>';
+    echo '<div id="stCorreo">';
+    echo '<h2>¿Desde qué correo salen las facturas?</h2>';
+    echo '<p class="mail-ayuda">Es la casilla del negocio. El cliente ve ese correo como remitente.</p>';
+    echo '<div class="mail-campo"><label for="mFrom">Correo emisor</label><input id="mFrom" type="text" inputmode="email" maxlength="150" autocomplete="off" placeholder="facturacion@empresa.com.ar"></div>';
+    echo '<div class="mail-campo"><label for="mNombre">Nombre que ve el cliente</label><input id="mNombre" type="text" maxlength="120" autocomplete="off" placeholder="' . coscal_h($nombreEmpresa) . '"></div>';
+    echo '</div>';
+    echo '<div id="stLugar" hidden>';
+    echo '<h2>¿Dónde está creada esa casilla?</h2>';
+    echo '<p class="mail-ayuda">Según el lugar, cambia el servidor (la dirección por donde salen los correos) y el tipo de clave.</p>';
+    echo '<div class="mail-ops">';
+    echo '<button type="button" class="mail-op" data-prov="gmail"><b>Gmail o Google Workspace</b><span>gmail.com o el correo de la empresa en Google</span></button>';
+    echo '<button type="button" class="mail-op" data-prov="hostinger"><b>Hostinger</b><span>Casilla creada en el panel de Hostinger</span></button>';
+    echo '<button type="button" class="mail-op" data-prov="outlook"><b>Microsoft 365</b><span>Correo de la empresa en Outlook</span></button>';
+    echo '<button type="button" class="mail-op" data-prov="otro"><b>Otro</b><span>Si te pasaron servidor, puerto y clave</span></button>';
+    echo '</div></div>';
+    echo '<div id="stActivar" hidden>';
+    echo '<h2 id="mailTitActivar">Cómo activar el envío</h2>';
+    echo '<ol id="mailPasos"></ol>';
+    echo '<p class="mail-serv" id="mailServicio"></p>';
+    echo '<div id="mailOtro" hidden>';
+    echo '<div class="mail-campo"><label for="mHost">Servidor</label><input id="mHost" type="text" maxlength="120" autocomplete="off" placeholder="smtp.tuproveedor.com"></div>';
+    echo '<div class="mail-campo"><label for="mPuerto">Puerto</label><select id="mPuerto">';
+    foreach (LITORAL_MAIL_PUERTOS as $p => $l) {
+        echo '<option value="' . $p . '">' . coscal_h($l) . '</option>';
+    }
+    echo '</select></div>';
+    echo '<div class="mail-campo"><label for="mUsuario">Usuario</label><input id="mUsuario" type="text" maxlength="150" autocomplete="off" placeholder="Vacío = el mismo correo emisor"></div>';
+    echo '</div>';
+    echo '<div class="mail-campo"><label for="mClave" id="lblClave">Clave</label><input id="mClave" type="password" maxlength="200" autocomplete="new-password"></div>';
+    echo '<p class="mail-ayuda" id="mailClaveAyuda"></p>';
+    echo '<button type="button" class="btn ghost" id="btnOtroProv">Esta casilla está en otro lado</button>';
+    echo '</div>';
+    echo '<div id="stConfirmar" hidden>';
+    echo '<h2>Revisá y grabá</h2>';
+    echo '<div class="mail-resumen" id="mailResumen"></div>';
+    echo '<label class="check"><input type="checkbox" id="mCopia"> Mandar copia de cada envío a esta casilla</label>';
+    echo '<p class="abm-hint" id="mEstadoGuia"></p>';
+    echo '</div>';
+    echo '<div class="form-actions">';
+    echo '<button type="button" class="btn ghost" id="btnAtras">Atrás</button>';
+    echo '<button type="button" class="btn" id="btnSig">Siguiente</button>';
+    echo '<button type="button" class="btn" id="btnGrabar" hidden>Grabar</button>';
+    echo '<button type="button" class="btn ghost" id="btnCancelar">Cancelar</button>';
+    echo '</div></div></section></div>';
+    echo '<script>window.LIT_MAIL = ' . json_encode($mail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
+    echo '<script>window.LIT_MAIL_NOMBRE = ' . json_encode($nombreEmpresa, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
     echo <<<'JS'
 <script>
 (function () {
@@ -271,24 +307,172 @@ function litoral_sim_correo()
     toast.textContent = t;
     toast.classList.add('show');
     clearTimeout(timer);
-    timer = setTimeout(function () { toast.classList.remove('show'); }, 3200);
+    timer = setTimeout(function () { toast.classList.remove('show'); }, 3800);
   }
   function $(id) { return document.getElementById(id); }
   function val(id) { return String($(id).value || '').trim(); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function mailOk(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
   var PROV = {
-    hostinger: { host: 'smtp.hostinger.com', puerto: '465', hint: 'Usuario y clave de la casilla creada en el panel de Hostinger.' },
-    gmail: { host: 'smtp.gmail.com', puerto: '587', hint: 'Gmail pide una "contraseña de aplicación" (Cuenta de Google › Seguridad › Verificación en 2 pasos › Contraseñas de aplicaciones). La clave normal no funciona.' },
-    outlook: { host: 'smtp.office365.com', puerto: '587', hint: 'Microsoft 365 tiene que tener habilitado "SMTP autenticado" para esa casilla.' }
+    gmail: {
+      nombre: 'Gmail / Google Workspace', host: 'smtp.gmail.com', puerto: '587',
+      clave: 'Contraseña de aplicación',
+      ayuda: 'Son 16 letras que genera Google. La clave con la que entrás a Gmail no funciona acá.',
+      pasos: [
+        'En la cuenta de Google de <b>{correo}</b>, tocá <b>Seguridad e inicio de sesión</b> y entrá a <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noopener">Verificación en 2 pasos</a>.',
+        'Si ya está activa, no la cambies: vas a ver el teléfono, las notificaciones o una llave de acceso. Si está apagada, activala. Google pide el celular.',
+        'Bajá hasta el final de esa misma pantalla. Ahí dice <b>Contraseñas de aplicación</b>. Tocá esa fila. No está en Contraseña de Google ni en Aplicaciones vinculadas.',
+        'Creá una con el nombre Litoral. Google muestra 16 letras una sola vez: copialas. Si ya hay una y no la anotaste, creá otra: la anterior no se puede volver a ver.',
+        'Pegala abajo. Esa es la clave que pide esta pantalla.'
+      ]
+    },
+    hostinger: {
+      nombre: 'Hostinger', host: 'smtp.hostinger.com', puerto: '465',
+      clave: 'Clave de la casilla',
+      ayuda: 'Es la misma clave con la que entrás a ese correo.',
+      pasos: [
+        'Entrá al <a href="https://hpanel.hostinger.com/" target="_blank" rel="noopener">panel de Hostinger</a>, sección Correos.',
+        'La casilla <b>{correo}</b> tiene que existir. Si no está, creala ahí y anotá la clave.',
+        'El servidor es la dirección por donde salen los correos. El sistema ya carga el de Hostinger; no lo cambies.',
+        'Pegá abajo la clave de esa casilla.'
+      ]
+    },
+    outlookp: {
+      nombre: 'Outlook / Hotmail', host: 'smtp-mail.outlook.com', puerto: '587',
+      clave: 'Contraseña de aplicación',
+      ayuda: 'Microsoft no acepta la clave con la que entrás a Outlook. Hace falta una contraseña de aplicación.',
+      pasos: [
+        'Entrá a <a href="https://account.live.com/proofs/manage/additional" target="_blank" rel="noopener">Seguridad de la cuenta Microsoft</a> con <b>{correo}</b>.',
+        'Activá la verificación en dos pasos si está apagada.',
+        'En la misma seguridad, creá una <a href="https://account.live.com/proofs/AppPassword" target="_blank" rel="noopener">contraseña de aplicación</a> para Correo y copiala.',
+        'Pegala en el campo de abajo.'
+      ]
+    },
+    outlook: {
+      nombre: 'Microsoft 365', host: 'smtp.office365.com', puerto: '587',
+      clave: 'Clave de la casilla',
+      ayuda: 'Si esa cuenta tiene verificación en dos pasos, la clave es una contraseña de aplicación, igual que en Gmail.',
+      pasos: [
+        'El servidor de Microsoft 365 ya queda cargado. Servidor es la dirección por donde salen los correos.',
+        'Quien administra Microsoft 365 tiene que dejar habilitado el envío SMTP autenticado de <b>{correo}</b>. Si al probar el correo dice que no autentica, es eso.',
+        'Pegá abajo la clave de esa casilla. Si tiene verificación en dos pasos, primero creá una contraseña de aplicación en la cuenta de Microsoft y pegá esa.'
+      ]
+    },
+    otro: {
+      nombre: 'Otro proveedor', host: '', puerto: '465',
+      clave: 'Clave de la casilla',
+      ayuda: 'Es la clave de ese correo. Si el proveedor te pide una contraseña de aplicación, usá esa.',
+      pasos: [
+        'El servidor es la dirección que te da quien te vende el correo para poder enviar. Casi siempre empieza con smtp.',
+        'El puerto es 465 si te dijeron SSL, o 587 si te dijeron STARTTLS.',
+        'El usuario, si no te dijeron otro, es el mismo correo. En ese caso dejalo vacío.',
+        'Pegá abajo la clave de la casilla.'
+      ]
+    }
   };
   var orig = window.LIT_MAIL || { configurado: false };
-  var editando = false;
-  var campos = ['mFrom', 'mNombre', 'mCopia', 'mProv', 'mHost', 'mPuerto', 'mUsuario', 'mClave'];
+  var pasos = ['correo'];
+  var idx = 0;
+  var prov = '';
+  var paneles = { correo: 'stCorreo', lugar: 'stLugar', activar: 'stActivar', confirmar: 'stConfirmar' };
 
-  function provDe(host) {
-    for (var k in PROV) if (PROV[k].host === host) return k;
+  function tipoDe(email) {
+    var d = (email.split('@')[1] || '').toLowerCase();
+    if (d === 'gmail.com' || d === 'googlemail.com') return 'gmail';
+    if (['outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'outlook.es', 'hotmail.es', 'hotmail.com.ar'].indexOf(d) >= 0) return 'outlookp';
     return '';
   }
-  function cargar() {
+  function provDe(host) {
+    host = String(host || '').toLowerCase();
+    if (host === 'smtp.gmail.com') return 'gmail';
+    if (host === 'smtp.hostinger.com') return 'hostinger';
+    if (host === 'smtp-mail.outlook.com') return 'outlookp';
+    if (host === 'smtp.office365.com') return 'outlook';
+    return host ? 'otro' : '';
+  }
+  function puertoTxt(p) {
+    return String(p) === '587' ? '587 · STARTTLS' : '465 · SSL';
+  }
+  function aplicarProv() {
+    var p = PROV[prov];
+    if (!p || prov === 'otro') return;
+    $('mHost').value = p.host;
+    $('mPuerto').value = p.puerto;
+    $('mUsuario').value = '';
+  }
+  function armarPasos() {
+    var auto = tipoDe(val('mFrom'));
+    if (auto) prov = auto;
+    pasos = ['correo'];
+    if (!auto) pasos.push('lugar');
+    pasos.push('activar', 'confirmar');
+  }
+  function fila(k, v) {
+    return '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>';
+  }
+  function pintarConsulta() {
+    $('mailGuia').hidden = true;
+    $('mailConsulta').hidden = false;
+    $('btnEmpezar').textContent = orig.configurado ? 'Modificar paso a paso' : 'Configurar paso a paso';
+    $('btnMailProbar').disabled = !orig.configurado;
+    $('mPruebaTo').disabled = !orig.configurado;
+    if ($('btnMailPortal')) $('btnMailPortal').hidden = !!orig.configurado;
+    if (!orig.configurado) {
+      $('mEstado').textContent = 'Todavía no se pueden mandar facturas por correo. El asistente te va pidiendo cada dato y te dice cómo activar la casilla.';
+      $('mailResConsulta').hidden = true;
+      return;
+    }
+    $('mEstado').textContent = 'Configurado' + (orig.mod ? ' · última modificación ' + orig.mod : '') + '. Mandá una prueba para confirmar que llega.';
+    var p = PROV[provDe(orig.host)] || PROV.otro;
+    $('mailResConsulta').hidden = false;
+    $('mailResConsulta').innerHTML = fila('Correo', orig.from) + fila('Nombre', orig.nombre || window.LIT_MAIL_NOMBRE || '')
+      + fila('Dónde', p.nombre) + fila('Servidor', orig.host + ' · ' + puertoTxt(orig.puerto));
+    if (!val('mPruebaTo')) $('mPruebaTo').value = orig.from || '';
+  }
+  function mostrar() {
+    var id = pasos[idx];
+    Object.keys(paneles).forEach(function (k) { $(paneles[k]).hidden = k !== id; });
+    $('mailKicker').textContent = 'Paso ' + (idx + 1) + (pasos.length > 1 ? ' de ' + pasos.length : '');
+    $('btnAtras').hidden = idx === 0;
+    $('btnSig').hidden = id === 'confirmar';
+    $('btnGrabar').hidden = id !== 'confirmar';
+    $('mEstadoGuia').textContent = '';
+    if (id === 'activar') pintarGuia();
+    if (id === 'confirmar') pintarResumen();
+    var foco = id === 'correo' ? 'mFrom' : (id === 'activar' ? (prov === 'otro' ? 'mHost' : 'mClave') : '');
+    if (foco) setTimeout(function () { $(foco).focus(); }, 30);
+  }
+  function pintarGuia() {
+    var p = PROV[prov] || PROV.otro;
+    var correo = esc(val('mFrom'));
+    $('mailTitActivar').textContent = 'Cómo activar ' + p.nombre;
+    $('mailPasos').innerHTML = p.pasos.map(function (t) { return '<li>' + t.replace(/\{correo\}/g, correo) + '</li>'; }).join('');
+    $('lblClave').textContent = p.clave;
+    $('mailClaveAyuda').textContent = p.ayuda + (orig.tieneClave ? ' Ya hay una clave guardada: escribí solo si la vas a cambiar.' : '');
+    $('mClave').placeholder = orig.tieneClave ? 'Cargada · escribí solo para cambiarla' : p.clave;
+    $('mailOtro').hidden = prov !== 'otro';
+    $('btnOtroProv').hidden = prov === 'otro' || !!tipoDe(val('mFrom'));
+    if (prov === 'otro') {
+      $('mailServicio').textContent = 'Completá el servidor, el puerto y la clave que te pasó el proveedor.';
+      if (!$('mHost').value) $('mPuerto').value = '465';
+    } else {
+      aplicarProv();
+      $('mailServicio').textContent = 'Servidor: ' + p.host + ' · Puerto: ' + puertoTxt(p.puerto) + '. Es la dirección por donde salen los correos. El sistema la completa; no hace falta cambiarla.';
+    }
+    document.querySelectorAll('.mail-op').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-prov') === prov); });
+  }
+  function pintarResumen() {
+    var p = PROV[prov] || PROV.otro;
+    var host = prov === 'otro' ? val('mHost') : p.host;
+    var puerto = prov === 'otro' ? $('mPuerto').value : p.puerto;
+    $('mailResumen').innerHTML = fila('Correo', val('mFrom')) + fila('Nombre', val('mNombre') || window.LIT_MAIL_NOMBRE || val('mFrom'))
+      + fila('Dónde', p.nombre) + fila('Servidor', host + ' · ' + puertoTxt(puerto));
+  }
+  function empezar() {
     $('mFrom').value = orig.from || '';
     $('mNombre').value = orig.nombre || '';
     $('mCopia').checked = !!orig.copia;
@@ -296,44 +480,52 @@ function litoral_sim_correo()
     $('mPuerto').value = String(orig.puerto || 465);
     $('mUsuario').value = orig.usuario && orig.usuario !== orig.from ? orig.usuario : '';
     $('mClave').value = '';
-    $('mProv').value = provDe(orig.host || '');
-    $('mProvHint').textContent = $('mProv').value ? PROV[$('mProv').value].hint : '';
-    if (!val('mPruebaTo')) $('mPruebaTo').value = orig.from || '';
+    prov = provDe(orig.host);
+    idx = 0;
+    pasos = ['correo'];
+    $('mailConsulta').hidden = true;
+    $('mailGuia').hidden = false;
+    mostrar();
   }
-  function pintar() {
-    campos.forEach(function (id) { $(id).disabled = !editando; });
-    $('mClave').placeholder = orig.tieneClave ? 'Cargada · escribí solo para cambiarla' : 'Clave de la casilla';
-    $('btnGrabar').disabled = !editando;
-    $('btnModificar').disabled = editando;
-    $('btnCancelar').disabled = !editando;
-    $('btnMailProbar').disabled = editando || !orig.configurado;
-    $('mPruebaTo').disabled = editando || !orig.configurado;
-    if ($('btnMailPortal')) $('btnMailPortal').hidden = editando || orig.configurado;
-    $('lblModoMail').textContent = editando ? 'Modo: Edición' : 'Modo: Consulta';
+  function validar() {
+    var id = pasos[idx];
+    if (id === 'correo') {
+      if (!mailOk(val('mFrom'))) { say('Escribí el correo emisor.'); $('mFrom').focus(); return false; }
+      armarPasos();
+      if (!tipoDe(val('mFrom')) && !prov) { /* el paso lugar lo pide */ }
+    }
+    if (id === 'lugar' && !prov) { say('Elegí dónde está creada la casilla.'); return false; }
+    if (id === 'activar') {
+      if (prov === 'otro') {
+        if (!val('mHost')) { say('Falta el servidor.'); $('mHost').focus(); return false; }
+      }
+      if (!orig.tieneClave && !$('mClave').value) { say('Falta la clave.'); $('mClave').focus(); return false; }
+    }
+    return true;
   }
-  function estado() {
-    $('mEstado').textContent = orig.configurado
-      ? 'Configurado · las facturas salen desde ' + orig.from + (orig.mod ? ' · última modificación ' + orig.mod : '') + '.'
-      : 'Sin configurar: todavía no se pueden mandar facturas por correo. Tocá Modificar para cargar la casilla.';
-  }
-  $('mProv').addEventListener('change', function () {
-    var p = PROV[this.value];
-    $('mProvHint').textContent = p ? p.hint : '';
-    if (p) { $('mHost').value = p.host; $('mPuerto').value = p.puerto; }
+  $('btnEmpezar').addEventListener('click', empezar);
+  $('btnSig').addEventListener('click', function () {
+    if (!validar()) return;
+    if (idx < pasos.length - 1) { idx++; mostrar(); }
   });
-  $('btnModificar').addEventListener('click', function () {
-    if (this.disabled) return;
-    editando = true;
-    pintar();
-    $('mEstado').textContent = '';
-    $('mFrom').focus();
+  $('btnAtras').addEventListener('click', function () {
+    if (idx > 0) { idx--; mostrar(); }
   });
-  $('btnCancelar').addEventListener('click', function () {
-    if (this.disabled) return;
-    editando = false;
-    cargar();
-    pintar();
-    estado();
+  $('btnCancelar').addEventListener('click', pintarConsulta);
+  $('btnOtroProv').addEventListener('click', function () {
+    prov = '';
+    if (pasos.indexOf('lugar') < 0) pasos.splice(1, 0, 'lugar');
+    idx = pasos.indexOf('lugar');
+    mostrar();
+  });
+  document.querySelectorAll('.mail-op').forEach(function (b) {
+    b.addEventListener('click', function () {
+      prov = b.getAttribute('data-prov');
+      document.querySelectorAll('.mail-op').forEach(function (x) { x.classList.toggle('is-on', x === b); });
+    });
+  });
+  $('mFrom').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); $('btnSig').click(); }
   });
   function post(ajax, body, btn, txt, ok) {
     var label = btn.textContent;
@@ -342,42 +534,40 @@ function litoral_sim_correo()
     fetch('dashboardLitoral.php?item=correo-envio&ajax=' + ajax, {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (d) {
-      if (!d.ok) { say(d.error || 'No se pudo.'); $('mEstado').textContent = d.error || ''; return; }
+      if (!d.ok) { say(d.error || 'No se pudo.'); $('mEstadoGuia').textContent = d.error || ''; $('mEstado').textContent = d.error || ''; return; }
       ok(d);
       say(d.msg || 'Listo.');
     }).catch(function () { say('Error de conexión.'); })
-      .then(function () { btn.textContent = label; pintar(); });
+      .then(function () { btn.disabled = false; btn.textContent = label; });
   }
   $('btnGrabar').addEventListener('click', function () {
-    if (this.disabled) return;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('mFrom'))) { say('Escribí el correo emisor.'); $('mFrom').focus(); return; }
-    if (!val('mHost')) { say('Falta el servidor SMTP.'); $('mHost').focus(); return; }
-    if (!orig.tieneClave && !$('mClave').value) { say('Falta la clave de la casilla.'); $('mClave').focus(); return; }
+    if (!validar()) return;
+    var p = PROV[prov] || PROV.otro;
     post('grabar', { values: {
-      from: val('mFrom'), nombre: val('mNombre'), copia: $('mCopia').checked ? 1 : 0, host: val('mHost'),
-      puerto: $('mPuerto').value, usuario: val('mUsuario'), clave: $('mClave').value
+      from: val('mFrom'), nombre: val('mNombre'), copia: $('mCopia').checked ? 1 : 0,
+      host: prov === 'otro' ? val('mHost') : p.host,
+      puerto: prov === 'otro' ? $('mPuerto').value : p.puerto,
+      usuario: prov === 'otro' ? val('mUsuario') : '',
+      clave: $('mClave').value
     } }, this, 'Grabando…', function (d) {
       orig = d.mail;
-      editando = false;
       $('mPruebaTo').value = orig.from;
-      cargar();
-      estado();
+      pintarConsulta();
     });
   });
   $('btnMailProbar').addEventListener('click', function () {
     if (this.disabled) return;
+    if (!mailOk(val('mPruebaTo'))) { say('Escribí un correo para la prueba.'); $('mPruebaTo').focus(); return; }
     $('mEstado').textContent = 'Conectando con ' + orig.host + '…';
     post('probar', { to: val('mPruebaTo') }, this, 'Enviando…', function (d) { $('mEstado').textContent = d.msg; });
   });
   if ($('btnMailPortal')) {
     $('btnMailPortal').addEventListener('click', function () {
-      if (this.disabled) return;
-      post('portal', {}, this, 'Copiando…', function (d) { orig = d.mail; cargar(); estado(); });
+      post('portal', {}, this, 'Copiando…', function (d) { orig = d.mail; pintarConsulta(); });
     });
   }
-  cargar();
-  pintar();
-  estado();
+  if (!orig.configurado) empezar();
+  else pintarConsulta();
 })();
 </script>
 JS;

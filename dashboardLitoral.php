@@ -52,6 +52,8 @@ require_once __DIR__ . '/litoral_diag.php';
 require_once __DIR__ . '/litoral_reportes_cfg.php';
 require_once __DIR__ . '/litoral_ayuda.php';
 require_once __DIR__ . '/litoral_update.php';
+require_once __DIR__ . '/litoral_celular.php';
+litoral_celular_frenar();
 coscal_require_login();
 
 if ((string)($_SESSION['coop_id'] ?? '') !== 'litoral') {

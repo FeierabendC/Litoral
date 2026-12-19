@@ -661,6 +661,9 @@ JS;
 
 function litoral_emp_row(PDO $pdo)
 {
+    if (function_exists('litoral_emp_pdf_estilo_ensure')) {
+        litoral_emp_pdf_estilo_ensure($pdo);
+    }
     $r = $pdo->query('SELECT TOP 1 * FROM Empresa')->fetch();
     if (!$r) {
         return null;
@@ -693,6 +696,8 @@ function litoral_emp_row(PDO $pdo)
         'logoUrl' => litoral_emp_logo_url($pdo),
         'logoPropio' => litoral_emp_logo_bytes($pdo) !== null,
         'logoForma' => litoral_emp_logo_forma($pdo),
+        'pdfPaleta' => function_exists('litoral_emp_paleta_norm') ? litoral_emp_paleta_norm($r['pdf_paleta'] ?? 'azul') : 'azul',
+        'pdfDiseno' => function_exists('litoral_emp_diseno_norm') ? litoral_emp_diseno_norm($r['pdf_diseno'] ?? 'A') : 'A',
     ];
 }
 
@@ -766,8 +771,38 @@ function litoral_sim_empresa()
     echo '<input id="eLogoFile" type="file" accept="image/png,image/jpeg" hidden>';
     echo '<div class="form-actions"><button type="button" class="btn secondary" id="btnLogoElegir">Elegir imagen…</button>'
         . '<button type="button" class="btn ghost" id="btnLogoQuitar">Quitar logo</button></div>';
-    echo '<p class="abm-hint">Círculo es el de ahora. Cuadrado tiene las puntas redondeadas. Horizontal es para un logo con el nombre al costado, que no entra en un círculo. PNG o JPG, se achica a 600 px. Es el mismo archivo del escritorio y sale en facturas e informes.</p>';
+    echo '<p class="abm-hint">Círculo, cuadrado y horizontal se mantienen. PNG o JPG, se achica a 600 px. El mismo archivo sale en facturas e informes.</p>';
     echo '</div></div>';
+    litoral_cli_sec_close();
+
+    $paletaAct = function_exists('litoral_emp_paleta_norm') ? litoral_emp_paleta_norm(is_array($row) ? ($row['pdfPaleta'] ?? 'azul') : 'azul') : 'azul';
+    $disenoAct = function_exists('litoral_emp_diseno_norm') ? litoral_emp_diseno_norm(is_array($row) ? ($row['pdfDiseno'] ?? 'A') : 'A') : 'A';
+    $paletas = function_exists('litoral_emp_paletas') ? litoral_emp_paletas() : [];
+    $disenos = function_exists('litoral_emp_disenos') ? litoral_emp_disenos() : ['A' => 'Clásico', 'B' => 'Limpio', 'C' => 'Tarjeta'];
+    $colorPick = '#1769c9';
+    if (isset($paletas[$paletaAct]['acc'])) {
+        $acc = $paletas[$paletaAct]['acc'];
+        $colorPick = sprintf('#%02x%02x%02x', $acc[0], $acc[1], $acc[2]);
+    } elseif (preg_match('/^#[0-9a-f]{6}$/', $paletaAct)) {
+        $colorPick = $paletaAct;
+    }
+    litoral_cli_sec_open('Factura en PDF');
+    echo '<div class="w12 pdf-estilo">';
+    echo '<p class="abm-hint">El color y el diseño se usan solo en el PDF de la factura. Círculo, cuadrado y horizontal del logo siguen valiendo en todos los diseños.</p>';
+    echo '<div class="pdf-lado">';
+    echo '<input id="ePaleta" type="hidden" value="' . coscal_h($paletaAct) . '">';
+    echo '<input id="eDiseno" type="hidden" value="' . coscal_h($disenoAct) . '">';
+    echo '<span class="mini-lbl">Color</span>';
+    echo '<div class="pdf-pick"><input type="color" id="eColorPick" value="' . coscal_h($colorPick) . '" aria-label="Color del PDF"><span id="eColorHex">' . coscal_h(strtoupper($colorPick)) . '</span></div>';
+    $disAyuda = ['A' => 'Banda de color y texto en blanco', 'B' => 'Hoja blanca con una línea de color', 'C' => 'Franja arriba y los datos debajo', 'D' => 'Barra de color a la izquierda'];
+    echo '<span class="mini-lbl">Diseño</span><div class="dis-ops" id="eDisenos">';
+    foreach ($disenos as $id => $nom) {
+        echo '<label><input type="radio" name="diseno" value="' . coscal_h($id) . '"' . ($disenoAct === $id ? ' checked' : '') . '>'
+            . '<b>' . coscal_h($nom) . '</b><span>' . coscal_h($disAyuda[$id] ?? '') . '</span></label>';
+    }
+    echo '</div></div>';
+    echo '<section class="emp-pre" id="empPre"><h2>Preliminar</h2><div id="empPreHoja"></div></section>';
+    echo '</div>';
     litoral_cli_sec_close();
 
     echo '<p class="abm-hint">El certificado de factura electrónica se carga en <a href="dashboardLitoral.php?menu=arca&amp;item=certificado">ARCA › Certificado y conexión</a>.</p>';
@@ -780,7 +815,108 @@ function litoral_sim_empresa()
     echo '<button type="button" class="btn ghost" id="btnCancelar" disabled>Cancelar</button>';
     echo '</div></section></div>';
     echo '<script>window.LIT_CATS = ' . json_encode($cats, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) . ';';
-    echo 'window.LIT_EMP = ' . json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ';</script>';
+    echo 'window.LIT_EMP = ' . json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ';';
+    echo 'window.LIT_PALETAS = ' . json_encode($paletas, JSON_UNESCAPED_UNICODE) . ';';
+    echo 'window.LIT_DISENOS = ' . json_encode($disenos, JSON_UNESCAPED_UNICODE) . ';</script>';
+    echo '<style>
+    .cli-abm .cli-grid .logo-formas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+    .cli-abm .cli-grid .logo-formas label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; width: auto; margin: 0; padding: 2px 0; border: 0; background: transparent; color: var(--ink); font-size: .9rem; font-weight: 600; line-height: 1.2; cursor: pointer; }
+    .cli-abm .cli-grid .logo-formas input { position: static; opacity: 1; width: 16px; height: 16px; margin: 0; flex: none; accent-color: #0b3d7a; }
+    .cli-abm .cli-grid .logo-formas label:has(input:checked) { color: #0b3d7a; }
+    .cli-abm .pdf-estilo { display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); gap: 8px 22px; align-items: start; }
+    .cli-abm .pdf-estilo > .abm-hint { grid-column: 1 / -1; margin: 0 0 4px; }
+    .cli-abm .pdf-pick { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+    .cli-abm .cli-grid .pdf-pick input[type="color"] { width: 46px; height: 34px; padding: 3px; border: 1px solid var(--gold-soft); border-radius: 10px; background: #f7fbfe; cursor: pointer; }
+    .cli-abm #eColorHex { font-variant-numeric: tabular-nums; letter-spacing: .04em; color: var(--ink); font-size: .85rem; }
+    .cli-abm .cli-grid .dis-ops { display: flex; flex-direction: column; gap: 8px; }
+    .cli-abm .cli-grid .dis-ops label { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: .84rem; font-weight: 600; cursor: pointer; }
+    .cli-abm .cli-grid .dis-ops label b { font-weight: 700; }
+    .cli-abm .cli-grid .dis-ops label span { color: var(--muted); font-size: .75rem; font-weight: 500; line-height: 1.3; }
+    .cli-abm .cli-grid .dis-ops label:has(input:checked) { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+    .cli-abm .cli-grid .dis-ops input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .emp-pre { min-width: 0; }
+    .emp-pre h2 { margin: 0 0 6px; font-size: .95rem; }
+    .pre-scale { width: 105mm; height: 148.5mm; overflow: hidden; }
+    .pre-sheet { width: 210mm; height: 297mm; transform: scale(0.5); transform-origin: top left; position: relative; background: #fff; color: #192332; box-shadow: 0 0 0 .4mm #d5dee8; overflow: hidden; font-family: Arial, Helvetica, sans-serif; }
+    .pre-banda { position: absolute; left: 10mm; top: 10mm; width: 190mm; height: 38mm; border-radius: 4mm; }
+    .dis-a .pre-banda { background: linear-gradient(90deg, var(--navy), var(--mid) 55%, var(--acc)); }
+    .dis-b .pre-banda { height: 2.6mm; border-radius: 0; background: var(--acc); }
+    .dis-c .pre-banda { height: 18mm; border-radius: 3mm; background: var(--navy); }
+    .dis-d .pre-banda { display: none; }
+    .pre-corte { display: none; }
+    .dis-b .pre-corte { display: block; position: absolute; left: 10mm; top: 50mm; width: 190mm; height: .4mm; background: var(--acc); }
+    .pre-barra { display: none; }
+    .dis-d .pre-barra { display: block; position: absolute; left: 0; top: 0; width: 8mm; height: 297mm; background: var(--navy); }
+    .pre-logo { position: absolute; background: #fff; display: grid; place-items: center; overflow: hidden; z-index: 1; }
+    .pre-logo img { width: 100%; height: 100%; object-fit: contain; }
+    .forma-c .pre-logo, .forma-q .pre-logo { left: 14mm; top: 16mm; width: 26mm; height: 26mm; }
+    .forma-c .pre-logo { border-radius: 13mm; }
+    .forma-q .pre-logo { border-radius: 4mm; }
+    .forma-h .pre-logo { left: 14mm; top: 20.5mm; width: 32mm; height: 13mm; border-radius: 2.5mm; }
+    .dis-c.forma-c .pre-logo, .dis-c.forma-q .pre-logo { top: 30mm; width: 18mm; height: 18mm; }
+    .dis-c.forma-c .pre-logo { border-radius: 9mm; }
+    .dis-c.forma-h .pre-logo { left: 14mm; top: 30mm; width: 28mm; height: 12mm; }
+    .dis-b .pre-logo { box-shadow: inset 0 0 0 .35mm var(--acc); }
+    .pre-emp { position: absolute; left: 44mm; top: 14mm; width: 50mm; z-index: 1; color: #192332; }
+    .forma-h .pre-emp { left: 50mm; width: 44mm; }
+    .dis-c .pre-emp { top: 30mm; left: 36mm; width: 150mm; }
+    .dis-c.forma-h .pre-emp { left: 46mm; }
+    .dis-a .pre-emp, .dis-a .pre-emp span { color: #fff; }
+    .dis-a .pre-emp span { opacity: .85; }
+    .pre-emp b { display: block; font-size: 13pt; line-height: 7mm; white-space: nowrap; overflow: hidden; }
+    .pre-emp span { display: block; font-size: 7.5pt; line-height: 3.9mm; white-space: nowrap; overflow: hidden; color: #607084; }
+    .pre-letra { position: absolute; z-index: 1; left: 96mm; top: 14mm; width: 18mm; height: 18mm; border-radius: 3mm; display: grid; place-items: center; font-weight: 700; font-size: 24pt; }
+    .dis-a .pre-letra, .dis-c .pre-letra { background: #fff; color: var(--navy); }
+    .dis-b .pre-letra { background: var(--navy); color: #fff; }
+    .dis-c .pre-letra { left: 148mm; top: 12.5mm; width: 14mm; height: 13mm; border-radius: 2mm; font-size: 16pt; }
+    .dis-d .pre-letra { left: 176mm; top: 14mm; border-radius: 9mm; background: var(--navy); color: #fff; font-size: 16pt; }
+    .pre-cod { position: absolute; z-index: 1; left: 96mm; top: 33.5mm; width: 18mm; text-align: center; font-size: 6.5pt; font-weight: 700; }
+    .dis-a .pre-cod { color: #fff; }
+    .dis-b .pre-cod { color: var(--mid); }
+    .dis-c .pre-cod, .dis-d .pre-cod { display: none; }
+    .pre-doc { position: absolute; z-index: 1; left: 120mm; top: 14mm; width: 76mm; text-align: right; color: #192332; }
+    .dis-a .pre-doc, .dis-a .pre-doc span, .dis-c .pre-doc, .dis-c .pre-doc span { color: #fff; }
+    .dis-c .pre-doc { left: 46mm; top: 12mm; width: 98mm; }
+    .dis-d .pre-doc { left: 98mm; top: 14mm; width: 74mm; color: var(--navy); }
+    .pre-doc .k { display: block; font-size: 7pt; font-weight: 700; line-height: 4mm; }
+    .pre-doc b { display: block; font-size: 17pt; line-height: 8mm; }
+    .dis-c .pre-doc b { font-size: 11pt; line-height: 6mm; }
+    .pre-doc span { display: block; font-size: 8pt; line-height: 4.5mm; color: #607084; }
+    .pre-cli { position: absolute; left: 10mm; top: 56mm; width: 190mm; height: 27mm; background: var(--suave); border-radius: 3mm; color: #192332; }
+    .pre-cli .eti { position: absolute; left: 4mm; top: 2mm; font-size: 7pt; font-weight: 700; color: var(--mid); }
+    .pre-cli small { display: block; font-size: 6.5pt; color: #607084; letter-spacing: .02em; }
+    .pre-cli b { display: block; font-size: 9pt; line-height: 5mm; white-space: nowrap; overflow: hidden; }
+    .pre-cli .c1 { position: absolute; left: 4mm; top: 7mm; width: 120mm; }
+    .pre-cli .c2 { position: absolute; left: 132mm; top: 7mm; width: 54mm; }
+    .pre-cli .c3 { position: absolute; left: 4mm; top: 16.5mm; width: 60mm; }
+    .pre-cli .c4 { position: absolute; left: 68mm; top: 16.5mm; width: 60mm; }
+    .pre-cli .c5 { position: absolute; left: 132mm; top: 16.5mm; width: 54mm; }
+    .pre-th, .pre-td { position: absolute; left: 10mm; width: 190mm; height: 7mm; display: grid; grid-template-columns: 22mm 64mm 16mm 15mm 21mm 14mm 17mm 21mm; align-items: center; }
+    .pre-th { top: 87mm; background: var(--mid); color: #fff; border-radius: 2mm; font-size: 7.5pt; font-weight: 700; }
+    .pre-td { font-size: 8.5pt; border-bottom: .2mm solid #d6dee9; }
+    .pre-td.r1 { top: 94mm; }
+    .pre-td.r2 { top: 101mm; }
+    .pre-th span:nth-child(n+3), .pre-td span:nth-child(n+3) { text-align: right; }
+    .pre-th span:nth-child(4), .pre-td span:nth-child(4) { text-align: center; }
+    .pre-pago { position: absolute; left: 10mm; top: 221.5mm; width: 80mm; font-size: 8pt; }
+    .pre-ley { position: absolute; left: 10mm; top: 236mm; width: 104mm; height: 20mm; background: var(--suave); border-radius: 3mm; padding: 2mm 4mm; box-sizing: border-box; font-size: 8.5pt; color: #192332; }
+    .pre-ley b { display: block; color: var(--mid); font-size: 7.5pt; margin-bottom: 1.5mm; }
+    .pre-ley p { display: flex; justify-content: space-between; margin: 0; line-height: 5mm; }
+    .pre-sums { position: absolute; left: 120mm; top: 223mm; width: 76mm; font-size: 8.5pt; }
+    .pre-sums p { display: flex; justify-content: space-between; margin: 0; height: 5.5mm; }
+    .pre-tot { position: absolute; left: 120mm; top: 245mm; width: 80mm; height: 11mm; box-sizing: border-box; background: var(--navy); color: #fff; border-radius: 3mm; display: flex; align-items: center; justify-content: space-between; padding: 0 4mm; font-weight: 700; font-size: 8pt; }
+    .pre-tot b { font-size: 14pt; }
+    .pre-corte-pie { position: absolute; left: 10mm; top: 260mm; width: 190mm; height: .2mm; background: #d6dee9; }
+    .pre-qr { position: absolute; left: 10mm; top: 262mm; width: 28mm; height: 28mm; background: repeating-conic-gradient(#1e293b 0% 25%, #fff 0% 50%) 0 0 / 3.5mm 3.5mm; }
+    .pre-arca { position: absolute; left: 42mm; top: 265mm; color: var(--navy); }
+    .pre-arca b { display: block; font-size: 14pt; line-height: 7mm; }
+    .pre-arca span { display: block; font-size: 9pt; font-style: italic; line-height: 5mm; }
+    .pre-arca small { display: block; margin-top: 1mm; font-size: 6.5pt; font-style: italic; color: #607084; }
+    .pre-cae { position: absolute; left: 130mm; top: 265mm; width: 70mm; text-align: right; }
+    .pre-cae small { display: block; font-size: 7pt; color: #607084; line-height: 4mm; }
+    .pre-cae b { display: block; font-size: 11pt; line-height: 6mm; color: #192332; }
+    @media (max-width: 980px) { .cli-abm .pdf-estilo { grid-template-columns: 1fr; } }
+    </style>';
     echo <<<'JS'
 <script>
 (function () {
@@ -926,7 +1062,10 @@ function litoral_sim_empresa()
     setVal('eMail', d.email);
     setVal('eCargo', d.cargo);
     aplicarForma(d.logoForma);
+    aplicarPaleta(d.pdfPaleta);
+    aplicarDiseno(d.pdfDiseno);
     syncIibb();
+    pintarPreliminar();
   }
   function limpiar() {
     clearErr();
@@ -934,7 +1073,10 @@ function litoral_sim_empresa()
     document.querySelectorAll('#fichaEmp select').forEach(function (el) { el.selectedIndex = 0; });
     fillLocs('', '');
     aplicarForma('C');
+    aplicarPaleta('azul');
+    aplicarDiseno('A');
     syncIibb();
+    pintarPreliminar();
   }
   function setFichaEdit(on, lockCod) {
     document.querySelectorAll('#fichaEmp input, #fichaEmp select').forEach(function (el) {
@@ -963,6 +1105,111 @@ function litoral_sim_empresa()
     var hid = document.getElementById('eLogoForma');
     if (hid) hid.value = f;
     document.querySelectorAll('#eLogoFormas input').forEach(function (r) { r.checked = r.value === f; });
+    pintarPreliminar();
+  }
+  function hexRgb(c) {
+    return '#' + c.map(function (n) { return ('0' + Number(n).toString(16)).slice(-2); }).join('');
+  }
+  function mezcla(a, b, t) {
+    return a.map(function (n, i) { return Math.round(n + (b[i] - n) * t); });
+  }
+  function paletaDe(id) {
+    if (window.LIT_PALETAS && LIT_PALETAS[id]) return LIT_PALETAS[id];
+    var m = /^#([0-9a-f]{6})$/.exec(String(id || '').toLowerCase());
+    if (!m || !window.LIT_PALETAS || !LIT_PALETAS.azul) return window.LIT_PALETAS && LIT_PALETAS.azul;
+    var n = parseInt(m[1], 16);
+    var rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    return { acc: rgb, mid: mezcla(rgb, [0, 0, 0], 0.28), navy: mezcla(rgb, [0, 0, 0], 0.55), suave: mezcla(rgb, [255, 255, 255], 0.88) };
+  }
+  function colorDePaleta(v) {
+    v = String(v || '').trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(v)) return v;
+    var p = window.LIT_PALETAS && LIT_PALETAS[v];
+    return p && p.acc ? hexRgb(p.acc) : '#1769c9';
+  }
+  function aplicarPaleta(v) {
+    v = String(v || '').trim().toLowerCase();
+    var conocida = window.LIT_PALETAS && LIT_PALETAS[v];
+    var hex = colorDePaleta(conocida ? v : v);
+    var id = conocida ? v : (/^#[0-9a-f]{6}$/.test(hex) ? hex : 'azul');
+    var hid = document.getElementById('ePaleta');
+    if (hid) hid.value = id;
+    var pick = document.getElementById('eColorPick');
+    var muestra = document.getElementById('eColorHex');
+    if (pick) pick.value = colorDePaleta(id);
+    if (muestra) muestra.textContent = colorDePaleta(id).toUpperCase();
+  }
+  function aplicarDiseno(v) {
+    v = String(v || 'A').toUpperCase();
+    if (v !== 'B' && v !== 'C' && v !== 'D') v = 'A';
+    var hid = document.getElementById('eDiseno');
+    if (hid) hid.value = v;
+    document.querySelectorAll('#eDisenos input').forEach(function (r) { r.checked = r.value === v; });
+  }
+  function optTxt(id) {
+    var el = document.getElementById(id);
+    if (!el || el.selectedIndex < 0) return '';
+    return String(el.options[el.selectedIndex].text || '').replace(/^\d+\s·\s/, '');
+  }
+  function cuitFmt(s) {
+    s = String(s || '').replace(/\D/g, '');
+    if (s.length !== 11) return s;
+    return s.slice(0, 2) + '-' + s.slice(2, 10) + '-' + s.slice(10);
+  }
+  function pintarPreliminar() {
+    var hoja = document.getElementById('empPreHoja');
+    if (!hoja) return;
+    var palId = val('ePaleta') || 'azul';
+    var pal = paletaDe(palId);
+    if (!pal) return;
+    var dis = val('eDiseno') || 'A';
+    var forma = formaCodigo(val('eLogoForma'));
+    var cls = forma === 'Q' ? 'forma-q' : (forma === 'H' ? 'forma-h' : 'forma-c');
+    var img = document.getElementById('eLogoImg');
+    var logo = img ? img.src : '';
+    var fant = val('eFant');
+    var razon = val('eRazon') || 'Razón social';
+    var nom = fant || razon;
+    var calle = [val('eCalle'), val('eNro')].filter(Boolean).join(' ');
+    var loc = [val('eCp') ? '(' + val('eCp') + ')' : '', optTxt('eLoc')].filter(Boolean).join(' ');
+    var iva = optTxt('eIva');
+    var lineas = [];
+    if (fant && razon && fant.toLowerCase() !== razon.toLowerCase()) lineas.push(razon);
+    if (calle || loc) lineas.push([calle, loc].filter(Boolean).join(' - '));
+    if (iva && iva !== 'Elegí…') lineas.push(iva);
+    if (val('eCuit')) lineas.push('CUIT ' + cuitFmt(val('eCuit')));
+    if (val('eTel')) lineas.push('Tel. ' + val('eTel'));
+    var empHtml = '<div class="pre-emp"><b>' + esc(nom) + '</b>' + lineas.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join('') + '</div>';
+    var doc = dis === 'C'
+      ? '<div class="pre-doc"><b>FACTURA</b><span>N° 00003-00000001 · 17/12/2026</span></div>'
+      : '<div class="pre-doc"><span class="k">ORIGINAL</span><b>FACTURA</b><span>N° 00003-00000001</span><span>Fecha de emisión 17/12/2026</span></div>';
+    var fila = function (n, c, d, q, u, p, s) {
+      return '<div class="pre-td r' + n + '"><span>' + c + '</span><span>' + d + '</span><span>' + q + '</span><span>' + u + '</span><span>' + p + '</span><span></span><span></span><span>' + s + '</span></div>';
+    };
+    hoja.innerHTML = '<div class="pre-scale"><div class="pre-sheet dis-' + dis.toLowerCase() + ' ' + cls + '" style="--navy:' + hexRgb(pal.navy) + ';--mid:' + hexRgb(pal.mid) + ';--acc:' + hexRgb(pal.acc) + ';--suave:' + hexRgb(pal.suave) + '">'
+      + '<div class="pre-barra"></div><div class="pre-banda"></div><div class="pre-corte"></div>'
+      + '<div class="pre-logo"><img src="' + esc(logo) + '" alt=""></div>'
+      + empHtml
+      + '<div class="pre-letra">B</div><div class="pre-cod">COD. 006</div>'
+      + doc
+      + '<div class="pre-cli"><div class="eti">CLIENTE</div>'
+      + '<div class="c1"><small>APELLIDO Y NOMBRE / RAZÓN SOCIAL</small><b>1 - CLIENTE EJEMPLO</b></div>'
+      + '<div class="c2"><small>CUIT</small><b>20-12345678-9</b></div>'
+      + '<div class="c3"><small>CONDICIÓN FRENTE AL IVA</small><b>Consumidor final</b></div>'
+      + '<div class="c4"><small>DOMICILIO</small><b>Av. Ejemplo 100 - Posadas</b></div>'
+      + '<div class="c5"><small>CONDICIÓN DE VENTA</small><b>Contado</b></div>'
+      + '</div>'
+      + '<div class="pre-th"><span>Código</span><span>Producto / Servicio</span><span>Cant.</span><span>U. med.</span><span>Precio unit.</span><span>% Bonif.</span><span>Imp. bonif.</span><span>Subtotal</span></div>'
+      + fila(1, 'COM-0001', 'Artículo de ejemplo', '1', 'u', '10.000,00', '10.000,00')
+      + fila(2, 'COM-0002', 'Segundo ítem', '2', 'u', '1.050,00', '2.100,00')
+      + '<div class="pre-pago"><span>Efectivo:</span> $ 12.100,00</div>'
+      + '<div class="pre-ley"><b>Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)</b><p><span>IVA contenido</span><span>$ 2.100,00</span></p><p><span>Otros impuestos nacionales indirectos</span><span>$ 0,00</span></p></div>'
+      + '<div class="pre-sums"><p><span>Subtotal</span><span>$ 12.100,00</span></p><p><span>Otros tributos</span><span>$ 0,00</span></p></div>'
+      + '<div class="pre-tot"><span>TOTAL</span><b>$ 12.100,00</b></div>'
+      + '<div class="pre-corte-pie"></div><div class="pre-qr"></div>'
+      + '<div class="pre-arca"><b>ARCA</b><span>Comprobante Autorizado</span><small>Ejemplo a escala de la factura</small></div>'
+      + '<div class="pre-cae"><small>CAE N°</small><b>70000000000001</b><small>VENCIMIENTO CAE</small><b>27/12/2026</b></div>'
+      + '</div></div>';
   }
   function pintarLogo() {
     var img = document.getElementById('eLogoImg');
@@ -979,7 +1226,8 @@ function litoral_sim_empresa()
     }
     document.getElementById('btnLogoElegir').disabled = !editando;
     document.getElementById('btnLogoQuitar').disabled = !editando || (logo.accion === 'quitar') || (logo.accion === 'keep' && !logoPropio());
-    document.querySelectorAll('#eLogoFormas input').forEach(function (r) { r.disabled = !editando; });
+    document.querySelectorAll('#eLogoFormas input, #eDisenos input').forEach(function (r) { r.disabled = !editando; });
+    pintarPreliminar();
   }
   function resetLogo() { logo = { accion: 'keep', data: '' }; pintarLogo(); }
   function cargarLogo(file) {
@@ -1018,6 +1266,18 @@ function litoral_sim_empresa()
     if (!el || el.name !== 'logoForma' || el.disabled) return;
     aplicarForma(el.value);
   });
+  document.getElementById('eColorPick').addEventListener('input', function () {
+    if (this.disabled) return;
+    aplicarPaleta(this.value);
+    pintarPreliminar();
+  });
+  document.getElementById('eDisenos').addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || el.name !== 'diseno' || el.disabled) return;
+    aplicarDiseno(el.value);
+    pintarPreliminar();
+  });
+  document.getElementById('fichaEmp').addEventListener('input', pintarPreliminar);
   document.getElementById('btnLogoQuitar').addEventListener('click', function () {
     if (this.disabled) return;
     logo = logo.accion === 'set' && !logoPropio() ? { accion: 'keep', data: '' } : { accion: 'quitar', data: '' };
@@ -1088,7 +1348,9 @@ function litoral_sim_empresa()
         provincia: val('ePrv'), localidad: val('eLoc'), cp: val('eCp'), calle: val('eCalle'),
         numero: val('eNro'), piso: val('ePiso'), depto: val('eDepto'), tel: val('eTel'),
         fax: val('eFax'), email: val('eMail'), cargo: val('eCargo'),
-        logoForma: formaCodigo(d.logoForma || val('eLogoForma'))
+        logoForma: formaCodigo(d.logoForma || val('eLogoForma')),
+        pdfPaleta: d.pdfPaleta || val('ePaleta'),
+        pdfDiseno: d.pdfDiseno || val('eDiseno')
       };
       say(d.msg || 'Grabado en la base.');
       logo = { accion: 'keep', data: '' };

@@ -3,6 +3,8 @@ require_once __DIR__ . '/coscal_auth.php';
 require_once __DIR__ . '/coscal_layout.php';
 require_once __DIR__ . '/litoral_db.php';
 require_once __DIR__ . '/litoral_permisos.php';
+require_once __DIR__ . '/litoral_celular.php';
+litoral_celular_frenar();
 
 if (isset($_GET['logout'])) {
     coscal_logout();
